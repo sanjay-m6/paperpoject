@@ -10,8 +10,8 @@
 
 | Evaluation Metric | Uncalibrated Model | Platt Calibrated Model | Relative Improvement |
 |---|:---:|:---:|:---:|
-| **Brier Score** (Mean Squared Error) | `0.00274` | `0.00694` | `-153.25%` |
-| **Expected Calibration Error (ECE)** | `0.05235` | `0.08333` | `-59.19%` |
+| **Brier Score** (Mean Squared Error) | `0.00369` | `0.00695` | `-88.56%` |
+| **Expected Calibration Error (ECE)** | `0.06011` | `0.08335` | `-38.66%` |
 
 ## 3. Decision Boundary Threshold Selection
 

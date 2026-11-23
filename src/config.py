@@ -186,3 +186,32 @@ CNN_LEARNING_RATE: float = 0.001
 CNN_BATCH_SIZE: int = 16
 CNN_MAX_EPOCHS: int = 30
 CNN_EARLY_STOPPING_PATIENCE: int = 5
+
+# Phase 10: Explainability & SHAP Configuration
+SHAP_DIR: Path = RESULTS_DIR / "shap"
+SHAP_TOP_FEATURES_CSV: Path = RESULTS_DIR / "shap_top_features.csv"
+FIGURE_SHAP_BEESWARM_PNG: Path = FIGURES_DIR / "shap_beeswarm.png"
+FIGURE_SHAP_BAR_PNG: Path = FIGURES_DIR / "shap_bar.png"
+FIGURE_SHAP_GROUP_CONTRIBUTION_PNG: Path = FIGURES_DIR / "shap_group_contribution.png"
+EXPLAINABILITY_MD: Path = RESULTS_DIR / "explainability.md"
+SHAP_BACKGROUND_SAMPLES: int = 50
+SHAP_EXPLAIN_SAMPLES: int = 100
+SHAP_STABILITY_SEEDS = [42, 43, 44]
+
+# External Datasets Configuration
+EXTERNAL_DATA_DIR: Path = DATA_DIR / "external"
+EXTERNAL_RAW_DIR: Path = EXTERNAL_DATA_DIR / "raw"
+EXTERNAL_PROCESSED_DIR: Path = EXTERNAL_DATA_DIR / "processed"
+EXTERNAL_COMPARISON_CSV: Path = RESULTS_DIR / "external_comparison.csv"
+EXTERNAL_COMPARISON_MD: Path = RESULTS_DIR / "external_comparison.md"
+EXTERNAL_SUMMARY_MD: Path = RESULTS_DIR / "external_summary.md"
+LABEL_MAPPING_MD: Path = DOCS_DIR / "label_mapping.md"
+FEATURE_TRACKS_MD: Path = DOCS_DIR / "feature_tracks.md"
+EXTERNAL_DATASETS_MD: Path = DOCS_DIR / "external_datasets.md"
+CROSS_DATASET_OVERLAP_CSV: Path = RESULTS_DIR / "cross_dataset_overlap.csv"
+LABEL_CONFLICTS_CSV: Path = RESULTS_DIR / "label_conflicts.csv"
+FIGURE_CROSS_DATASET_HEATMAP_PNG: Path = FIGURES_DIR / "cross_dataset_heatmap.png"
+FIGURE_LEARNING_CURVE_PNG: Path = FIGURES_DIR / "external_learning_curve.png"
+FIGURE_SOURCE_FINGERPRINT_PNG: Path = FIGURES_DIR / "source_fingerprint.png"
+
+

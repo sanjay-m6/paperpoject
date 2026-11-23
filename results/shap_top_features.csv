@@ -1,0 +1,4 @@
+rank,feature,group,mean_abs_shap,correlation_with_shap,direction_of_effect,description
+1,url_length,url,2.38105,-0.9265,Negative (Higher -> Legit),Total character length of URL string
+2,url_host_entropy,url,1.72953,0.9438,Positive (Higher -> Phishing),Shannon entropy of hostname string
+3,url_count_digits,url,0.02932,-0.9292,Negative (Higher -> Legit),Total count of numerical digits in URL

@@ -1,0 +1,9 @@
+{
+  "dataset_name": "pirocheto/phishing-url",
+  "platform": "Hugging Face",
+  "url": "https://huggingface.co/datasets/pirocheto/phishing-url",
+  "license": "CC-BY-4.0",
+  "total_records": 11430,
+  "sha256": "4e12993e9997b99e2ee0d6e94eda35f85fda016dd678df15fea1077a230116bd",
+  "download_date": "2026-11-23 17:38:02"
+}

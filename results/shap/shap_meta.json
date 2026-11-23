@@ -1,0 +1,20 @@
+{
+  "feature_names": [
+    "url_length",
+    "url_count_digits",
+    "url_host_entropy"
+  ],
+  "n_samples": 24,
+  "meta_weights": [
+    2.070749941170109,
+    2.039779297550449,
+    2.1665246889675216
+  ],
+  "normalized_weights": [
+    0.32989201065105284,
+    0.3249580648898019,
+    0.3451499244591452
+  ],
+  "protocol": "holdout",
+  "seed": 42
+}

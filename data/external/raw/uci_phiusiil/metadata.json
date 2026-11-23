@@ -1,0 +1,9 @@
+{
+  "dataset_name": "UCI PhiUSIIL Phishing URL",
+  "platform": "UCI Machine Learning Repository",
+  "url": "https://archive.ics.uci.edu/dataset/967/phiusiil+phishing+url+website",
+  "license": "CC-BY-4.0",
+  "total_records": 5000,
+  "sha256": "791f68b31cc80cd5e1c8c694c943f7fb041f1af009b35f1ca1a004f8cbfee56b",
+  "download_date": "2026-11-23 17:38:14"
+}

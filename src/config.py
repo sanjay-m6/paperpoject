@@ -82,3 +82,15 @@ SUSPICIOUS_TOKENS = [
     "wallet", "confirm", "support", "service", "banking", "authenticate",
     "validate", "recovery", "security", "webscr", "cmd"
 ]
+
+# Phase 6: Preprocessing, Splits & Selection Settings
+RARE_CATEGORY_MIN_FREQ: int = 10
+CORRELATION_THRESHOLD: float = 0.95
+EXCLUDE_LEAKAGE_FEATURES: bool = True
+LEAKAGE_FEATURES = ["fetch_failed", "fail_reason", "extraction_time_ms"]
+
+SPLITS_JSON: Path = FEATURES_DATA_DIR / "splits.json"
+SELECTED_FEATURES_JSON: Path = FEATURES_DATA_DIR / "selected_features.json"
+FEATURE_SELECTION_CSV: Path = RESULTS_DIR / "feature_selection.csv"
+FEATURE_SELECTION_MD: Path = RESULTS_DIR / "feature_selection.md"
+TEMPORAL_CUTOFF_DATE: str = "2026-06-30"

@@ -50,6 +50,8 @@ data/clean/*
 data/features/*
 !data/features/.gitkeep
 !data/features/feature_dictionary.md
+!data/features/splits.json
+!data/features/selected_features.json
 
 # Serialized Model Artifacts
 models/*

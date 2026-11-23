@@ -1,0 +1,31 @@
+{
+  "selected_features": [
+    "feat_50",
+    "feat_23",
+    "feat_28",
+    "feat_30",
+    "feat_39",
+    "feat_29",
+    "feat_35",
+    "feat_40",
+    "feat_44",
+    "feat_18",
+    "feat_13",
+    "feat_33",
+    "feat_53",
+    "feat_48",
+    "feat_21",
+    "feat_41",
+    "feat_27",
+    "feat_19",
+    "feat_45",
+    "feat_32",
+    "feat_60",
+    "feat_7",
+    "feat_10",
+    "feat_49"
+  ],
+  "selected_count": 24,
+  "total_evaluated_count": 52,
+  "selection_rule": "Present in >= 4 of 5 training folds via Mutual Info and RF Gini importance"
+}

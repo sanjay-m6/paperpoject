@@ -1,38 +1,61 @@
 """
 Configuration module for Phishing Website Detection Framework.
-Centralizes paths, parameters, seeds, and network timeouts.
+
+Centralizes filesystem paths, reproducibility seeds, networking rules,
+and temporal split partition dates.
 """
 
-import os
 from pathlib import Path
+from typing import Dict, Any
 
-# Base Paths
-BASE_DIR = Path(__file__).resolve().parent.parent
-DATA_DIR = BASE_DIR / "data"
-RAW_DATA_DIR = DATA_DIR / "raw"
-CLEAN_DATA_DIR = DATA_DIR / "clean"
-FEATURES_DATA_DIR = DATA_DIR / "features"
+# Root Project Directories
+BASE_DIR: Path = Path(__file__).resolve().parent.parent
 
-MODELS_DIR = BASE_DIR / "models"
-RESULTS_DIR = BASE_DIR / "results"
-DOCS_DIR = BASE_DIR / "docs"
-PAPER_DIR = BASE_DIR / "paper"
-APP_DIR = BASE_DIR / "app"
+# Data Directories
+DATA_DIR: Path = BASE_DIR / "data"
+RAW_DATA_DIR: Path = DATA_DIR / "raw"
+CLEAN_DATA_DIR: Path = DATA_DIR / "clean"
+FEATURES_DATA_DIR: Path = DATA_DIR / "features"
 
-# Reproducibility
-RANDOM_SEED = 42
-CV_FOLDS = 5
+# Artifact & Results Directories
+MODELS_DIR: Path = BASE_DIR / "models"
+RESULTS_DIR: Path = BASE_DIR / "results"
+FIGURES_DIR: Path = RESULTS_DIR / "figures"
+LOGS_DIR: Path = RESULTS_DIR / "logs"
+DOCS_DIR: Path = BASE_DIR / "docs"
+PAPER_DIR: Path = BASE_DIR / "paper"
+RESEARCH_DIR: Path = BASE_DIR / "research"
+APP_DIR: Path = BASE_DIR / "app"
+TESTS_DIR: Path = BASE_DIR / "tests"
 
-# Network & Extraction Timeouts
-HTTP_TIMEOUT_SECONDS = 5
-DNS_TIMEOUT_SECONDS = 3
-WHOIS_TIMEOUT_SECONDS = 5
-USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+# Experiment & Ledger Paths
+EXPERIMENTS_CSV: Path = RESULTS_DIR / "experiments.csv"
 
-# Feature Group Names
-FEATURE_GROUPS = {
-    "lexical": "URL Lexical Characteristics",
-    "host": "Domain, DNS & WHOIS Metadata",
-    "ssl": "SSL/TLS Certificate Security",
-    "content": "HTML & JavaScript Structural DOM Cues"
+# Global Random State for Reproducibility
+SEED: int = 42
+
+# Network & Ingestion Constraints
+HTTP_TIMEOUT_SECONDS: float = 5.0
+MAX_REDIRECTS: int = 5
+MAX_RESPONSE_SIZE_BYTES: int = 5 * 1024 * 1024  # 5 MB maximum response buffer
+
+# Research Identification User-Agent
+USER_AGENT: str = (
+    "PhishResearchBot/1.0 "
+    "(+https://github.com/academic-research/phishing-detection; "
+    "M.Tech-Academic-Study; contact: harikrishnan@mgreri.ac.in)"
+)
+
+# Temporal Split Partition Date Placeholders (ISO 8601 YYYY-MM-DD)
+TRAIN_START_DATE: str = "2026-01-01"
+TRAIN_END_DATE: str = "2026-06-30"
+TEST_START_DATE: str = "2026-07-01"   # Strictly chronological future (Zero-Day test set)
+TEST_END_DATE: str = "2026-09-30"
+
+# Feature Group Descriptors
+FEATURE_MODALITIES: Dict[str, str] = {
+    "lexical": "URL Lexical & Syntactic Attributes",
+    "host": "Domain, WHOIS & DNS Records",
+    "ssl": "SSL/TLS Certificate Validity & Authority",
+    "content": "HTML DOM & JavaScript Structural Cues",
 }

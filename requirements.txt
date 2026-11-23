@@ -1,35 +1,28 @@
-# Core Scientific and Data Processing
-numpy>=1.24.0
-pandas>=2.0.0
-scipy>=1.10.0
+# Data Manipulation & Numerical Computation
+pandas==3.1.1              # Tabular data manipulation, cleaning, and CSV processing
+numpy==2.5.5               # High-performance multidimensional arrays and vector math
 
 # Machine Learning & Optimization
-scikit-learn>=1.3.0
-xgboost>=2.0.0
-lightgbm>=4.1.0
-optuna>=3.4.0
-joblib>=1.3.0
+scikit-learn==1.9.1        # Base estimators, meta-learners, preprocessing, and evaluation metrics
+xgboost==3.4.1             # Optimized distributed gradient boosting library
+lightgbm==4.7.0            # Fast, high-efficiency gradient boosting framework
+optuna==5.1.0              # Automated Bayesian hyperparameter optimization
 
 # Explainable AI (XAI)
-shap>=0.44.0
+shap==0.54.1               # Game-theoretic model interpretability and TreeSHAP feature attribution
 
-# URL & Network Feature Extraction
-tldextract>=5.1.0
-python-whois>=0.9.4
-dnspython>=2.4.0
-cryptography>=41.0.0
-pyOpenSSL>=23.3.0
-beautifulsoup4>=4.12.0
-requests>=2.31.0
-urllib3>=2.0.0
+# Feature Extraction & Web Scraping
+tldextract==5.4.0          # Robust URL decomposition into subdomain, domain, and public suffix
+python-whois==0.9.6        # WHOIS domain registration, creation, and expiration querying
+beautifulsoup4==4.15.0     # HTML and DOM structure parsing for content feature extraction
+requests==2.34.2           # HTTP library for retrieving webpage content and checking status codes
 
-# Visualization & Experiment Tracking
-matplotlib>=3.8.0
-seaborn>=0.13.0
+# Visualization & Reporting
+matplotlib==3.11.2         # Publication-grade plotting for ROC curves, PR curves, and SHAP charts
 
-# Web Application Demo
-streamlit>=1.30.0
-flask>=3.0.0
+# Deployment & Prototyping
+streamlit==1.67.0          # Interactive web UI for live phishing URL classification and explanation
 
-# Quality & Testing
-pytest>=7.4.0
+# Testing & Serialization
+pytest==9.2.0              # Automated test runner and smoke testing suite
+joblib==1.6.0              # Pipeline and model serialization to disk (.pkl / .joblib)

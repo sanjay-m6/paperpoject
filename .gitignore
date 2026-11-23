@@ -1,4 +1,4 @@
-# Python
+# Python Bytecode & Cache
 __pycache__/
 *.py[cod]
 *$py.class
@@ -28,31 +28,42 @@ ENV/
 env.bak/
 venv.bak/
 
-# Jupyter Notebooks
+# Jupyter & Notebook Checkpoints
 .ipynb_checkpoints
 */.ipynb_checkpoints/*
 
-# IDE and Editors
+# IDEs & Editor Metadata
 .vscode/
 .idea/
 *.swp
 *.swo
 
-# Large Datasets & Model Binaries (track structure via .gitkeep, keep large files local)
+# Environment Variables & Secrets
+.env
+.env.*
+
+# Datasets (Keep directory structure via .gitkeep, ignore data payload)
 data/raw/*
 !data/raw/.gitkeep
 data/clean/*
 !data/clean/.gitkeep
 data/features/*
 !data/features/.gitkeep
+
+# Serialized Model Artifacts
 models/*
 !models/.gitkeep
-results/*
-!results/.gitkeep
 
-# MLflow / Logging
-mlruns/
-.mlflow/
+# Execution Logs
+results/logs/*
+!results/logs/.gitkeep
 
-# Environment Variables
-.env
+# Large Archives & Binaries
+*.zip
+*.tar.gz
+*.tar
+*.parquet
+*.h5
+*.pkl
+*.joblib
+*.bin

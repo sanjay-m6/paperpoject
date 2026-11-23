@@ -115,6 +115,28 @@ STACKING_MODEL_META_JSON: Path = MODELS_DIR / "stacking_model_meta.json"
 SEARCH_SPACE_MD: Path = DOCS_DIR / "search_space.md"
 CALIBRATION_CURVE_PNG: Path = FIGURES_DIR / "calibration_curve.png"
 
+# Phase 9: Full Evaluation, Significance & Robustness Settings
+FINAL_COMPARISON_CSV: Path = RESULTS_DIR / "final_comparison.csv"
+FINAL_COMPARISON_MD: Path = RESULTS_DIR / "final_comparison.md"
+ABLATION_FEATURES_CSV: Path = RESULTS_DIR / "ablation_features.csv"
+ABLATION_FEATURES_MD: Path = RESULTS_DIR / "ablation_features.md"
+SIGNIFICANCE_MD: Path = RESULTS_DIR / "significance.md"
+TEMPORAL_ANALYSIS_MD: Path = RESULTS_DIR / "temporal_analysis.md"
+ERROR_ANALYSIS_CSV: Path = RESULTS_DIR / "error_analysis.csv"
+ERROR_ANALYSIS_MD: Path = RESULTS_DIR / "error_analysis.md"
+ROBUSTNESS_MD: Path = RESULTS_DIR / "robustness.md"
+EFFICIENCY_MD: Path = RESULTS_DIR / "efficiency.md"
+RESULTS_SUMMARY_MD: Path = RESULTS_DIR / "results_summary.md"
+
+# Phase 9 Figure Paths (300 DPI)
+FIGURE_ABLATION_PNG: Path = FIGURES_DIR / "ablation_features.png"
+FIGURE_TEMPORAL_DRIFT_PNG: Path = FIGURES_DIR / "temporal_drift.png"
+FIGURE_CONFUSION_MATRICES_PNG: Path = FIGURES_DIR / "confusion_matrices.png"
+FIGURE_ROC_CURVES_PNG: Path = FIGURES_DIR / "roc_curves.png"
+FIGURE_PR_CURVES_PNG: Path = FIGURES_DIR / "pr_curves.png"
+FIGURE_CALIBRATION_RELIABILITY_PNG: Path = FIGURES_DIR / "calibration_reliability.png"
+FIGURE_MODEL_COMPARISON_PNG: Path = FIGURES_DIR / "model_comparison_errorbars.png"
+
 N_OPTUNA_TRIALS: int = 20
 DEFAULT_CALIBRATION_METHOD: str = "sigmoid"  # Platt scaling
 DEFAULT_TARGET_RECALL: float = 0.95

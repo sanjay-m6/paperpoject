@@ -102,6 +102,23 @@ BASELINES_CSV: Path = RESULTS_DIR / "baselines.csv"
 BASELINES_MD: Path = RESULTS_DIR / "baselines.md"
 BASELINE_NOTES_MD: Path = RESULTS_DIR / "baseline_notes.md"
 
+# Phase 8: Proposed Stacking Model & Tuning Settings
+OPTUNA_DIR: Path = RESULTS_DIR / "optuna"
+BEST_PARAMS_JSON: Path = RESULTS_DIR / "best_params.json"
+BASELINES_TUNED_CSV: Path = RESULTS_DIR / "baselines_tuned.csv"
+THRESHOLD_MD: Path = RESULTS_DIR / "threshold.md"
+PROPOSED_MODEL_MD: Path = RESULTS_DIR / "proposed_model.md"
+PROPOSED_ABLATION_CSV: Path = RESULTS_DIR / "proposed_ablation.csv"
+PROPOSED_ABLATION_MD: Path = RESULTS_DIR / "proposed_ablation.md"
+STACKING_MODEL_JOBLIB: Path = MODELS_DIR / "stacking_model.joblib"
+STACKING_MODEL_META_JSON: Path = MODELS_DIR / "stacking_model_meta.json"
+SEARCH_SPACE_MD: Path = DOCS_DIR / "search_space.md"
+CALIBRATION_CURVE_PNG: Path = FIGURES_DIR / "calibration_curve.png"
+
+N_OPTUNA_TRIALS: int = 20
+DEFAULT_CALIBRATION_METHOD: str = "sigmoid"  # Platt scaling
+DEFAULT_TARGET_RECALL: float = 0.95
+
 # Model Default Hyperparameters (Un-tuned Baselines)
 DT_PARAMS = {
     "max_depth": 10,

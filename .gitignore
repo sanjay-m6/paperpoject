@@ -56,6 +56,8 @@ data/features/*
 # Serialized Model Artifacts
 models/*
 !models/.gitkeep
+!models/stacking_model_meta.json
+!models/stacking_model.joblib
 
 # Execution Logs
 results/logs/*

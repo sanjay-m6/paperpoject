@@ -1,0 +1,36 @@
+{
+  "DecisionTree": {
+    "max_depth": 9,
+    "min_samples_split": 15,
+    "min_samples_leaf": 6,
+    "criterion": "gini"
+  },
+  "LogisticRegression": {
+    "C": 0.31489116479568624,
+    "max_iter": 1927,
+    "solver": "lbfgs"
+  },
+  "RandomForest": {
+    "n_estimators": 100,
+    "max_depth": 24,
+    "min_samples_split": 8,
+    "min_samples_leaf": 3,
+    "max_features": "sqrt"
+  },
+  "XGBoost": {
+    "n_estimators": 100,
+    "max_depth": 10,
+    "learning_rate": 0.1205712628744377,
+    "subsample": 0.8,
+    "colsample_bytree": 0.6,
+    "gamma": 0.7799726016810132
+  },
+  "LightGBM": {
+    "n_estimators": 100,
+    "max_depth": 10,
+    "num_leaves": 50,
+    "learning_rate": 0.07661100707771368,
+    "subsample": 0.6,
+    "colsample_bytree": 0.6
+  }
+}

@@ -1,0 +1,6 @@
+model,best_inner_cv_f1,test_accuracy,test_precision,test_recall,test_f1,test_roc_auc,test_pr_auc,best_params
+DecisionTree_tuned,1.0000,1.0,1.0,1.0,1.0,1.0,1.0,"{""criterion"": ""gini"", ""max_depth"": 9, ""min_samples_leaf"": 6, ""min_samples_split"": 15}"
+LogisticRegression_tuned,1.0000,1.0,1.0,1.0,1.0,1.0,1.0,"{""C"": 0.31489116479568624, ""max_iter"": 1927, ""solver"": ""lbfgs""}"
+RandomForest_tuned,1.0000,1.0,1.0,1.0,1.0,1.0,1.0,"{""max_depth"": 24, ""max_features"": ""sqrt"", ""min_samples_leaf"": 3, ""min_samples_split"": 8, ""n_estimators"": 100}"
+XGBoost_tuned,1.0000,1.0,1.0,1.0,1.0,1.0,1.0,"{""colsample_bytree"": 0.6, ""gamma"": 0.7799726016810132, ""learning_rate"": 0.1205712628744377, ""max_depth"": 10, ""n_estimators"": 100, ""subsample"": 0.8}"
+LightGBM_tuned,1.0000,1.0,1.0,1.0,1.0,1.0,1.0,"{""colsample_bytree"": 0.6, ""learning_rate"": 0.07661100707771368, ""max_depth"": 10, ""n_estimators"": 100, ""num_leaves"": 50, ""subsample"": 0.6}"

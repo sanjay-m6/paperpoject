@@ -94,3 +94,56 @@ SELECTED_FEATURES_JSON: Path = FEATURES_DATA_DIR / "selected_features.json"
 FEATURE_SELECTION_CSV: Path = RESULTS_DIR / "feature_selection.csv"
 FEATURE_SELECTION_MD: Path = RESULTS_DIR / "feature_selection.md"
 TEMPORAL_CUTOFF_DATE: str = "2026-06-30"
+
+# Phase 7: Baseline Modeling Settings
+DEFAULT_SEEDS = [42, 43, 44, 45, 46]
+PREDICTIONS_DIR: Path = RESULTS_DIR / "predictions"
+BASELINES_CSV: Path = RESULTS_DIR / "baselines.csv"
+BASELINES_MD: Path = RESULTS_DIR / "baselines.md"
+BASELINE_NOTES_MD: Path = RESULTS_DIR / "baseline_notes.md"
+
+# Model Default Hyperparameters (Un-tuned Baselines)
+DT_PARAMS = {
+    "max_depth": 10,
+    "min_samples_split": 5,
+    "class_weight": "balanced",
+}
+
+LR_PARAMS = {
+    "C": 1.0,
+    "max_iter": 1000,
+    "class_weight": "balanced",
+    "solver": "lbfgs",
+}
+
+RF_PARAMS = {
+    "n_estimators": 100,
+    "max_depth": 15,
+    "min_samples_split": 5,
+    "class_weight": "balanced",
+}
+
+XGB_PARAMS = {
+    "n_estimators": 100,
+    "max_depth": 6,
+    "learning_rate": 0.1,
+    "eval_metric": "logloss",
+}
+
+LGBM_PARAMS = {
+    "n_estimators": 100,
+    "max_depth": 6,
+    "learning_rate": 0.1,
+    "verbose": -1,
+}
+
+# Deep Baseline Architecture Hyperparameters (Character-level CNN)
+MAX_URL_CHAR_LEN: int = 200
+CNN_EMBEDDING_DIM: int = 32
+CNN_NUM_FILTERS: int = 64
+CNN_KERNEL_SIZES = [3, 5, 7]
+CNN_DROPOUT: float = 0.3
+CNN_LEARNING_RATE: float = 0.001
+CNN_BATCH_SIZE: int = 16
+CNN_MAX_EPOCHS: int = 30
+CNN_EARLY_STOPPING_PATIENCE: int = 5

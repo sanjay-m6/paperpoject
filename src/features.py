@@ -16,9 +16,20 @@ from datetime import datetime, timezone
 from urllib.parse import urlparse
 from typing import Dict, Any, Optional
 
-import requests
-from bs4 import BeautifulSoup
-import tldextract
+try:
+    import requests
+except ImportError:
+    requests = None
+
+try:
+    from bs4 import BeautifulSoup
+except ImportError:
+    BeautifulSoup = None
+
+try:
+    import tldextract
+except ImportError:
+    tldextract = None
 
 try:
     import whois
@@ -64,11 +75,26 @@ def extract_lexical_features(url: str) -> Dict[str, Any]:
         url_parsed_str = url
 
     parsed = urlparse(url_parsed_str)
-    ext = tldextract.extract(url)
-    
     hostname = parsed.hostname or ""
     path = parsed.path or ""
     query = parsed.query or ""
+
+    if tldextract:
+        ext = tldextract.extract(url)
+        subdomain_str = ext.subdomain
+        suffix_str = ext.suffix
+    else:
+        # Standard library fallback
+        host_parts = hostname.split(".")
+        if len(host_parts) > 2:
+            subdomain_str = ".".join(host_parts[:-2])
+            suffix_str = host_parts[-1]
+        elif len(host_parts) == 2:
+            subdomain_str = ""
+            suffix_str = host_parts[-1]
+        else:
+            subdomain_str = ""
+            suffix_str = ""
     
     # 1. Length features
     features["url_length"] = len(url)
@@ -94,11 +120,11 @@ def extract_lexical_features(url: str) -> Dict[str, Any]:
     features["has_ip_address"] = 1 if re.match(ip_pattern, hostname) else 0
     
     # Subdomain count
-    subdomains = ext.subdomain.split(".") if ext.subdomain else []
+    subdomains = subdomain_str.split(".") if subdomain_str else []
     features["count_subdomains"] = len([s for s in subdomains if s])
     
     # TLD length and presence
-    features["tld_length"] = len(ext.suffix) if ext.suffix else 0
+    features["tld_length"] = len(suffix_str) if suffix_str else 0
     
     # Presence of suspicious keywords
     suspicious_keywords = ["login", "verify", "account", "update", "banking", "secure", "signin", "wallet"]
@@ -128,8 +154,13 @@ def extract_host_features(url: str) -> Dict[str, Any]:
         "whois_lookup_success": 0
     }
     
-    ext = tldextract.extract(url)
-    registered_domain = ext.registered_domain
+    if tldextract:
+        ext = tldextract.extract(url)
+        registered_domain = ext.registered_domain
+    else:
+        parsed = urlparse(url if url.startswith(("http://", "https://")) else "http://" + url)
+        host_parts = (parsed.hostname or "").split(".")
+        registered_domain = ".".join(host_parts[-2:]) if len(host_parts) >= 2 else (parsed.hostname or "")
     if not registered_domain:
         return features
         

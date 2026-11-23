@@ -59,3 +59,26 @@ FEATURE_MODALITIES: Dict[str, str] = {
     "ssl": "SSL/TLS Certificate Validity & Authority",
     "content": "HTML DOM & JavaScript Structural Cues",
 }
+
+# Feature Extraction Caching & Constraints
+FEATURES_CACHE_DIR: Path = FEATURES_DATA_DIR / "cache"
+FETCH_TIMEOUT_SECONDS: float = 10.0
+
+# Suspicious TLDs observed frequently in malicious and disposable campaigns
+SUSPICIOUS_TLDS = {
+    "xyz", "top", "work", "loan", "click", "fit", "gq", "cf", "tk", "ml", "ga",
+    "buzz", "country", "stream", "live", "club", "info", "monster", "rest", "cam"
+}
+
+# Known URL Shortener Domains
+URL_SHORTENERS = {
+    "bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly", "is.gd", "buff.ly",
+    "adf.ly", "bit.do", "cutt.ly", "shorturl.at", "rebrand.ly", "tiny.cc"
+}
+
+# Suspicious Brand / Credential Harvesting Tokens
+SUSPICIOUS_TOKENS = [
+    "login", "secure", "verify", "account", "update", "bank", "signin",
+    "wallet", "confirm", "support", "service", "banking", "authenticate",
+    "validate", "recovery", "security", "webscr", "cmd"
+]

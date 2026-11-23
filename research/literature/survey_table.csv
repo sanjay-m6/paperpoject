@@ -1,0 +1,5 @@
+Paper ID,Authors,Year,Venue,Dataset,Feature Modality,Algorithms Evaluated,Best Metrics,Identified Limitations,Relevance to RQ
+P01,"Aljofey et al.",2022,"IEEE Access","PhishTank + Alexa (80k)","URL Lexical","Random Forest, SVM, LightGBM","Acc: 97.1%, F1: 0.97","URL only; fails on cloaked zero-day pages","Validates baseline and RQ1"
+P02,"Zamani et al.",2023,"Computers & Security","PhishTank + Tranco (100k)","URL + Content","XGBoost, CatBoost","Acc: 98.3%, F1: 0.98","Random k-fold split only; no temporal evaluation","Highlights temporal split gap (RQ3)"
+P03,"Bountakas et al.",2023,"Computers & Security","Mendeley + PhishTank","Multi-source","Stacking Ensemble (RF+XGB)","Acc: 98.6%, AUC: 0.99","No Explainable AI (SHAP) integration","Informs ensemble design (RQ2)"
+P04,"Catal et al.",2024,"Applied Soft Computing","UCI Phishing","Content + Host","Deep Learning + XAI (LIME)","Acc: 96.8%","LIME instability; small benchmark dataset","Validates need for robust TreeSHAP (RQ4)"

@@ -1,0 +1,89 @@
+\section{Experimental Setup}
+\label{sec:setup}
+
+\subsection{Software and Hardware}
+\label{subsec:software}
+
+All experiments were implemented in Python~3.12.10 using scikit-learn~1.6.1, XGBoost~3.0.2, LightGBM~4.6.0, SHAP~0.47.2, and Optuna~4.3.0 for hyperparameter optimization. The deep learning baseline (CharCNN) was implemented in PyTorch~2.7.1. Feature extraction used \texttt{tldextract}, \texttt{dnspython}, \texttt{beautifulsoup4}, and the Python \texttt{ssl} module. Experiments were executed on a single machine with \TODO{specify CPU model and RAM}. No GPU was used for the tree-based models; the CharCNN baseline trained on CPU.
+
+\subsection{Dataset Statistics}
+\label{subsec:dataset_stats}
+
+The primary seed dataset comprised 120~URLs (60~phishing, 60~legitimate) collected between January and September~2026 from PhishTank, OpenPhish, and Phishing.Database (phishing) and Tranco Top Sites (legitimate). Each URL was enriched with 64~raw features across four modalities (Table~\ref{tab:feature_groups}). After preprocessing (variance filtering, collinearity pruning at $|r| > 0.95$, and stability selection across folds), 24~features were retained for modeling.
+
+For external benchmarks, two additional datasets were used: (1)~the HuggingFace \texttt{pirocheto/phishing-url} corpus (11,430~URLs, 87~pre-computed features) and (2)~a 50,000-sample subset of the UCI PhiUSIIL dataset~\cite{prasad2024phiusiil} (50~multi-source features). The PhiUSIIL large-scale experiment used 40,000~training and 10,000~held-out test samples.
+
+\subsection{Evaluation Protocols}
+\label{subsec:eval_protocols}
+
+Three split protocols were employed to evaluate generalization under different conditions, all using apex-domain grouping to prevent site leakage:
+
+\begin{enumerate}
+    \item \textbf{Stratified Holdout (80/20):} 96~training and 24~test samples with verified 0\% apex domain overlap.
+    \item \textbf{Stratified 5-Fold Group CV (\texttt{StratifiedGroupKFold}):} Five non-overlapping folds grouped by registered domain, with approximately 24~test samples per fold and balanced 1:1 class ratios. Results were aggregated across 5~seeds $\times$ 5~folds = 25~evaluations.
+    \item \textbf{Temporal Zero-Day Forward Split:} Training on URLs with \texttt{first\_seen} before August~5, 2026 (95~samples) and testing on URLs with \texttt{first\_seen} $\ge$ August~5, 2026 (25~samples). Domains appearing in the training partition were excluded from the test partition to measure zero-day generalization on genuinely novel infrastructure.
+\end{enumerate}
+
+\subsection{Hyperparameter Optimization}
+\label{subsec:tuning}
+
+Hyperparameters were optimized using Optuna~\cite{platt1999probabilistic} with the Tree-structured Parzen Estimator (TPE) sampler and MedianPruner. Each model received exactly 20~trials to ensure fair comparison. The objective function maximized out-of-fold F1-score on inner \texttt{StratifiedGroupKFold} ($K=3$) splits within the training partition. Test partitions were strictly isolated and never accessed during optimization. Table~\ref{tab:search_space} summarizes the search space for each model.
+
+\begin{table}[htbp]
+\centering
+\caption{Hyperparameter search space for each model.}
+\label{tab:search_space}
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Model} & \textbf{Hyperparameter} & \textbf{Range} \\
+\midrule
+\multirow{4}{*}{Random Forest}
+  & \texttt{n\_estimators} & $[50, 200]$ \\
+  & \texttt{max\_depth} & $[5, 25]$ \\
+  & \texttt{max\_features} & $\{$sqrt, log2, 0.5, 0.8$\}$ \\
+  & \texttt{criterion} & $\{$gini, entropy$\}$ \\
+\midrule
+\multirow{5}{*}{XGBoost}
+  & \texttt{n\_estimators} & $[50, 250]$ \\
+  & \texttt{max\_depth} & $[3, 10]$ \\
+  & \texttt{learning\_rate} & $[0.01, 0.3]$ (log) \\
+  & \texttt{subsample} & $[0.6, 1.0]$ \\
+  & \texttt{gamma} & $[0.0, 5.0]$ \\
+\midrule
+\multirow{5}{*}{LightGBM}
+  & \texttt{n\_estimators} & $[50, 250]$ \\
+  & \texttt{max\_depth} & $[3, 10]$ \\
+  & \texttt{num\_leaves} & $[15, 63]$ \\
+  & \texttt{learning\_rate} & $[0.01, 0.3]$ (log) \\
+  & \texttt{subsample} & $[0.6, 1.0]$ \\
+\midrule
+\multirow{2}{*}{Meta-Learner (LR)}
+  & $C$ & $[0.01, 100]$ (log) \\
+  & \texttt{solver} & $\{$lbfgs, liblinear$\}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Baselines}
+\label{subsec:baselines}
+
+The proposed stacking ensemble was compared against six baselines, each receiving identical preprocessing, tuning budget (20~Optuna trials), evaluation protocols, and random seeds:
+
+\begin{itemize}
+    \item \textbf{Decision Tree} (single tree classifier)
+    \item \textbf{Logistic Regression} (linear baseline)
+    \item \textbf{Random Forest}~\cite{breiman2001random}
+    \item \textbf{XGBoost}~\cite{chen2016xgboost}
+    \item \textbf{LightGBM}~\cite{ke2017lightgbm}
+    \item \textbf{CharCNN} (character-level CNN operating on raw URL strings, embedding dim = 32, filters = 64, kernels = $\{3, 5, 7\}$, dropout = 0.3, trained for up to 30~epochs with early stopping patience of 5)
+\end{itemize}
+
+\subsection{Reproducibility}
+\label{subsec:reproducibility}
+
+All experiments used five random seeds (42, 43, 44, 45, 46). Results are reported as mean $\pm$ standard deviation across seeds. The source code, trained models, and result artifacts are publicly available at \TODO{repository URL}.
+
+\subsection{Evaluation Metrics}
+\label{subsec:metrics}
+
+Performance was measured using accuracy, precision, recall, F1-score, ROC-AUC, and PR-AUC. Statistical significance was assessed via McNemar's exact binomial test (for paired sample-level comparisons) and Wilcoxon signed-rank test (for paired fold-level comparisons), both with Holm--Bonferroni correction for multiple comparisons. Domain-grouped cluster bootstrap (1,000~resamples) provided 95\% confidence intervals on the temporal test set.

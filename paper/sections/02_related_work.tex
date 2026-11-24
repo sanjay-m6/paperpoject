@@ -1,0 +1,28 @@
+\section{Related Work}
+\label{sec:related_work}
+
+Phishing detection has evolved through several methodological paradigms over the past two decades. This section organizes prior work into five categories and identifies the research gap addressed by the present study.
+
+\subsection{List-Based and Rule-Based Approaches}
+
+Early anti-phishing defenses relied on blacklists maintained by services such as Google Safe Browsing and PhishTank~\cite{bell2020analysis}. Garera et al.~\cite{garera2007framework} proposed a rule-based framework combining URL features with page content heuristics. Whittaker et al.~\cite{whittaker2010large} described Google's large-scale automated classification pipeline, which combined handcrafted rules with logistic regression. While blacklists provide high precision for known threats, they suffer from an inherent temporal lag: Oest et al.~\cite{oest2020phishtime} reported that median blacklist inclusion times ranged from several hours to days, leaving a critical zero-day window during which newly registered phishing sites remain undetected.
+
+\subsection{URL-Based Machine Learning}
+
+To overcome blacklist latency, researchers extracted lexical and statistical features directly from URLs. Sahoo et al.~\cite{sahoo2017malicious} provided a comprehensive survey of URL-based malicious URL detection techniques, including character n-grams, token frequencies, and entropy measures. Rao and Pais~\cite{rao2020catchphish} proposed CatchPhish, which combined URL obfuscation indicators with domain reputation scores. Mohammad et al.~\cite{mohammad2014intelligent} used rule-based feature engineering with Decision Trees and achieved high accuracy on the UCI phishing dataset. These approaches operate without network round-trips, enabling real-time classification, but they are limited by the information content of the URL string alone and can be evaded by adversaries using clean-looking shortened or branded URLs.
+
+\subsection{Content-Based, Host-Based, and Multi-Source Approaches}
+
+Richer feature representations incorporate page content, WHOIS records, DNS resolution, and SSL certificate attributes. Zhang et al.~\cite{zhang2007cantina} proposed CANTINA, which used term frequency--inverse document frequency (TF-IDF) of page text combined with domain age for detection. Jain and Gupta~\cite{jain2018towards} extracted features from URL structure, page source code, and third-party services, achieving strong results with Random Forest classifiers. Chiew et al.~\cite{chiew2019new} introduced a hybrid ensemble feature selection framework combining URL, domain, and content features. Basit et al.~\cite{basit2021comprehensive} surveyed AI-based techniques and observed that multi-source feature fusion consistently produced stronger and more robust classifiers than single-modality approaches. However, few studies systematically ablated feature groups to quantify the marginal contribution of each modality.
+
+\subsection{Deep Learning Approaches}
+
+Deep learning methods attempt to learn feature representations automatically from raw inputs. Le et al.~\cite{le2018urlnet} proposed URLNet, which used character-level and word-level convolutional neural networks (CNNs) to classify URLs without manual feature engineering. Yang et al.~\cite{yang2019phishing} applied deep learning with multidimensional features including visual similarity. Bozkir and Aydos~\cite{bozkir2023logomotion} used logo-based visual features with deep networks. While deep models can capture complex patterns, they require large labeled corpora and GPU infrastructure, and their black-box nature hinders deployment in security-critical environments where decision transparency is required.
+
+\subsection{Ensemble Methods and Explainability}
+
+Ensemble methods have gained traction for their ability to combine diverse learners. Do et al.~\cite{do2022phishing} proposed a weighted ensemble of gradient boosting and random forest models for phishing detection. Stacked generalization~\cite{wolpert1992stacked} offers a principled meta-learning framework in which a second-level learner combines base model predictions, but its application to phishing detection with multi-source features remains limited. On the explainability front, Lundberg and Lee~\cite{lundberg2017shap} introduced SHAP (SHapley Additive exPlanations), which provides locally faithful and globally consistent feature attributions. Alenezi et al.~\cite{alenezi2023explainable} applied explainable AI techniques to phishing detection but did not combine stacking ensembles with SHAP-based post-hoc explanations or evaluate temporal generalization.
+
+\subsection{Research Gap}
+
+Despite the breadth of existing work, four gaps persist. First, most studies rely on a single feature modality (typically URL-only or content-only) and do not systematically quantify the contribution of each source through controlled ablation. Second, stacked ensemble architectures with probability calibration have not been explored for phishing detection with multi-source fused features. Third, temporal evaluation under zero-day conditions---where the test set contains only domains registered after the training cutoff---is rarely performed; instead, most studies use random train-test splits that allow temporal leakage. Fourth, explainability is typically applied as an afterthought rather than integrated into the evaluation framework through formal feature attribution analysis. The present study addresses all four gaps by proposing a hybrid multi-source feature fusion pipeline, a stacked ensemble with Platt-calibrated decision boundaries, a strict temporal zero-day evaluation protocol, and SHAP-based global and local explanations tied to each research question.

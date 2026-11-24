@@ -125,15 +125,64 @@
     margin-top: 4pt;
     color: #111;
   }
-  .algorithm-box {
-    border: 1pt solid #333;
-    background: #fdfdfd;
-    padding: 6pt 8pt;
-    font-family: 'Courier New', Courier, monospace;
+  .algorithm-container {
+    border-top: 1.2pt solid #000;
+    border-bottom: 1.2pt solid #000;
+    margin: 9pt 0;
     font-size: 8.2pt;
-    line-height: 1.25;
-    margin: 8pt 0;
+    line-height: 1.24;
     break-inside: avoid;
+    font-family: 'Times New Roman', Times, serif;
+  }
+  .alg-title {
+    font-weight: bold;
+    padding: 3pt 0 2pt 0;
+    font-size: 8.5pt;
+  }
+  .alg-io {
+    border-top: 0.6pt solid #000;
+    border-bottom: 0.6pt solid #000;
+    padding: 2.5pt 0;
+    margin-bottom: 3pt;
+  }
+  .alg-io-row {
+    text-indent: 0;
+    margin: 1.5pt 0;
+  }
+  .alg-keyword {
+    font-weight: bold;
+  }
+  .alg-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 0;
+    padding: 0;
+  }
+  .alg-table td {
+    padding: 1pt 0;
+    vertical-align: top;
+    border: none;
+  }
+  .alg-num {
+    width: 18pt;
+    text-align: right;
+    padding-right: 6pt !important;
+    color: #333;
+    user-select: none;
+    font-size: 8pt;
+  }
+  .alg-code {
+    text-align: left;
+  }
+  .indent-1 {
+    padding-left: 12pt !important;
+  }
+  .indent-2 {
+    padding-left: 24pt !important;
+  }
+  .alg-comment {
+    color: #444;
+    font-style: italic;
   }
   .eq {
     text-align: center;
@@ -240,17 +289,55 @@
 <p><em>Mathematical Formulations:</em> Hostname Shannon entropy is formulated as H(S) = -&sum; p(c_i) log2 p(c_i). Attack-relative domain age is computed strictly as age_attack = max(0, (t_attack - t_creation)/86400) to eliminate timing leakage. External Form Action Ratio is formulated as R_ext = &sum; I[action_domain &ne; page_domain] / max(1, N_forms).</p>
 <p><em>Leakage Elimination:</em> Network-status indicators (<code>fetch_failed</code>, <code>fail_reason</code>, <code>extraction_time_ms</code>) are systematically purged. Training-fold median imputation with indicator columns, rare category grouping (&lt;10 frequency), and Pearson collinearity pruning (|r| &gt; 0.95) retain 24 stable features.</p>
 
-<div class="algorithm-box">
-  <strong>Algorithm 1: Stacked Ensemble Training &amp; Calibration</strong><br>
-  1: Partition D_train into K=5 domain-grouped folds<br>
-  2: For each fold k &isin; &#123;1..K&#125;:<br>
-  3: &nbsp;&nbsp;&nbsp;&nbsp;Train base models &#123;RF, XGB, LGBM&#125; on D \ D_k<br>
-  4: &nbsp;&nbsp;&nbsp;&nbsp;Generate out-of-fold probability vectors P_k<br>
-  5: Concatenate meta-features: Z = [P_RF, P_XGB, P_LGBM, X]<br>
-  6: Train Level-1 Logistic Regression meta-learner on Z<br>
-  7: Apply Platt scaling: P(y=1|s) = 1 / (1 + exp(As + B))<br>
-  8: Calibrate optimal threshold t* subject to Recall &ge; 0.95<br>
-  9: Output calibrated classifier f*(x)
+<div class="algorithm-container">
+  <div class="alg-title"><strong>Algorithm 1</strong> Multi-Source Feature Extraction &amp; Leakage Defense</div>
+  <div class="alg-io">
+    <div class="alg-io-row"><span class="alg-keyword">Require:</span> Raw URL string <em>u</em>, attack timestamp &tau;<sub>attack</sub></div>
+    <div class="alg-io-row"><span class="alg-keyword">Ensure:</span> Preprocessed feature vector <strong>x</strong> &isin; &reals;<sup>24</sup></div>
+  </div>
+  <table class="alg-table">
+    <tbody>
+      <tr><td class="alg-num">1:</td><td class="alg-code"><strong>v</strong><sub>url</sub> &larr; ExtractLexicalFeatures(<em>u</em>) <span class="alg-comment">// 29 lexical attributes</span></td></tr>
+      <tr><td class="alg-num">2:</td><td class="alg-code"><strong>v</strong><sub>dom</sub> &larr; ExtractDNSAndWhois(<em>u</em>, &tau;<sub>attack</sub>) <span class="alg-comment">// 9 host attributes</span></td></tr>
+      <tr><td class="alg-num">3:</td><td class="alg-code"><strong>v</strong><sub>ssl</sub> &larr; ExtractTLSCertificate(<em>u</em>) <span class="alg-comment">// 8 SSL attributes</span></td></tr>
+      <tr><td class="alg-num">4:</td><td class="alg-code"><strong>v</strong><sub>cnt</sub> &larr; ExtractDOMStructure(<em>u</em>) <span class="alg-comment">// 18 HTML attributes</span></td></tr>
+      <tr><td class="alg-num">5:</td><td class="alg-code"><strong>v</strong><sub>raw</sub> &larr; [<strong>v</strong><sub>url</sub>, <strong>v</strong><sub>dom</sub>, <strong>v</strong><sub>ssl</sub>, <strong>v</strong><sub>cnt</sub>] <span class="alg-comment">// 64 raw features</span></td></tr>
+      <tr><td class="alg-num">6:</td><td class="alg-code">Discard leakage markers: &#123;<code>fetch_failed</code>, <code>fail_reason</code>, <code>extraction_time_ms</code>&#125;</td></tr>
+      <tr><td class="alg-num">7:</td><td class="alg-code">Apply training-fit median imputation with missingness indicators</td></tr>
+      <tr><td class="alg-num">8:</td><td class="alg-code">Apply rare-category encoder (freq &lt; 10) for TLD and SSL issuer</td></tr>
+      <tr><td class="alg-num">9:</td><td class="alg-code">Filter zero-variance features and collinear pairs with |<em>r</em>| &gt; 0.95</td></tr>
+      <tr><td class="alg-num">10:</td><td class="alg-code">Project onto verified 24-feature stable subspace</td></tr>
+      <tr><td class="alg-num">11:</td><td class="alg-code"><strong>return</strong> <strong>x</strong></td></tr>
+    </tbody>
+  </table>
+</div>
+
+<p><em>Stacked Generalization Framework:</em> The proposed classifier combines Random Forest, XGBoost, and LightGBM via an out-of-fold cross-validation scheme to prevent Level-1 overfitting.</p>
+
+<div class="algorithm-container">
+  <div class="alg-title"><strong>Algorithm 2</strong> Stacked Ensemble Training &amp; Calibration</div>
+  <div class="alg-io">
+    <div class="alg-io-row"><span class="alg-keyword">Require:</span> Training corpus &Dscr;<sub>train</sub> = &#123;(<strong>x</strong><sub>i</sub>, <em>y</em><sub>i</sub>)&#125;<sub>i=1</sub><sup>N</sup>, base models &#123;RF, XGB, LGBM&#125;</div>
+    <div class="alg-io-row"><span class="alg-keyword">Ensure:</span> Calibrated decision function <em>f</em>*(<strong>x</strong>) &isin; &#123;0, 1&#125;</div>
+  </div>
+  <table class="alg-table">
+    <tbody>
+      <tr><td class="alg-num">1:</td><td class="alg-code">Partition &Dscr;<sub>train</sub> into <em>K</em> = 5 domain-grouped folds &#123;&Fscr;<sub>k</sub>&#125;<sub>k=1</sub><sup>K</sup></td></tr>
+      <tr><td class="alg-num">2:</td><td class="alg-code"><strong>for</strong> each fold <em>k</em> &isin; &#123;1, &hellip;, <em>K</em>&#125; <strong>do</strong></td></tr>
+      <tr><td class="alg-num">3:</td><td class="alg-code indent-1">&Dscr;<sub>train</sub><sup>(k)</sup> &larr; &Dscr;<sub>train</sub> \ &Fscr;<sub>k</sub>; &nbsp; &Dscr;<sub>val</sub><sup>(k)</sup> &larr; &Fscr;<sub>k</sub></td></tr>
+      <tr><td class="alg-num">4:</td><td class="alg-code indent-1"><strong>for</strong> each base learner <em>m</em> &isin; &#123;RF, XGB, LGBM&#125; <strong>do</strong></td></tr>
+      <tr><td class="alg-num">5:</td><td class="alg-code indent-2">Fit model <em>M</em><sub>m</sub><sup>(k)</sup> on &Dscr;<sub>train</sub><sup>(k)</sup></td></tr>
+      <tr><td class="alg-num">6:</td><td class="alg-code indent-2">Predict out-of-fold: <em>p&#770;</em><sub>m, i</sub> &larr; <em>M</em><sub>m</sub><sup>(k)</sup>(<strong>x</strong><sub>i</sub>) &forall; <strong>x</strong><sub>i</sub> &isin; &Dscr;<sub>val</sub><sup>(k)</sup></td></tr>
+      <tr><td class="alg-num">7:</td><td class="alg-code indent-1"><strong>end for</strong></td></tr>
+      <tr><td class="alg-num">8:</td><td class="alg-code"><strong>end for</strong></td></tr>
+      <tr><td class="alg-num">9:</td><td class="alg-code">Assemble meta-matrix: <strong>Z</strong><sub>i</sub> = [<em>p&#770;</em><sub>RF, i</sub>, <em>p&#770;</em><sub>XGB, i</sub>, <em>p&#770;</em><sub>LGBM, i</sub>, <strong>x</strong><sub>i</sub>]</td></tr>
+      <tr><td class="alg-num">10:</td><td class="alg-code">Fit Level-1 Logistic Regression meta-learner <em>g</em>(<strong>Z</strong>) on &#123;(<strong>Z</strong><sub>i</sub>, <em>y</em><sub>i</sub>)&#125;</td></tr>
+      <tr><td class="alg-num">11:</td><td class="alg-code">Fit Platt scaling parameters (<em>A</em>, <em>B</em>) minimizing log-loss</td></tr>
+      <tr><td class="alg-num">12:</td><td class="alg-code">Select optimal threshold <em>t</em>* &isin; (0, 1) subject to Recall &ge; 0.95</td></tr>
+      <tr><td class="alg-num">13:</td><td class="alg-code">Retrain full base estimators &#123;<em>M</em><sub>RF</sub>, <em>M</em><sub>XGB</sub>, <em>M</em><sub>LGBM</sub>&#125; on entire &Dscr;<sub>train</sub></td></tr>
+      <tr><td class="alg-num">14:</td><td class="alg-code"><strong>return</strong> <em>f</em>*(<strong>x</strong>) = &Iopf;[<em>P</em><sub>cal</sub>(<em>y</em>=1|<strong>x</strong>) &ge; <em>t</em>*]</td></tr>
+    </tbody>
+  </table>
 </div>
 
 <p><em>TreeSHAP Explainability:</em> Post-hoc Shapley values are calculated via TreeSHAP on held-out test data. Meta-learner regression coefficients weight base model attributions:</p>

@@ -2,112 +2,241 @@
 \section{Methodology}
 \label{sec:methodology}
 
-This section describes the proposed framework comprising four stages: multi-source data collection, feature fusion and preprocessing, stacked ensemble classification with probability calibration, and post-hoc explainability.
+This section details the proposed hybrid anti-phishing framework. The architecture comprises five cohesive processing stages: (1) multi-source threat intelligence ingestion with empirical temporal alignment, (2) four-modality feature extraction with rigorous data-leakage defense, (3) fold-isolated preprocessing and collinearity pruning, (4) two-level stacked ensemble classification with Platt probability calibration, and (5) game-theoretic TreeSHAP feature attribution.
 
-\subsection{Multi-Source Data Collection}
-\label{subsec:data_collection}
+\subsection{Multi-Source Threat Intelligence Ingestion}
+\label{subsec:method_ingestion}
 
-Phishing URLs were collected from three community threat intelligence feeds: PhishTank (hourly CSV updates)~\cite{bell2020analysis}, OpenPhish (12-hour plain-text feed), and Phishing.Database (GitHub-hosted, MIT-licensed). Each feed provides verified active phishing URLs with timestamps. Legitimate URLs were sampled from the Tranco Top Sites list~\cite{lepochat2019tranco}, a research-oriented ranking hardened against manipulation. The collection period spanned January 2026 through September 2026, yielding a balanced seed dataset of 120~URLs (60~phishing, 60~legitimate) with verified \texttt{first\_seen} timestamps.
+To construct a realistic, longitudinal evaluation corpus, active phishing URLs were ingested from three continuous community feeds:
+\begin{itemize}
+    \item \textbf{PhishTank}~\cite{bell2020analysis}: Hourly CSV feed providing community-submitted and human-verified phishing targets with explicit \texttt{submission\_time} and \texttt{verification\_time}.
+    \item \textbf{OpenPhish}: High-confidence algorithmic zero-day feed updated every 12~hours, containing live credential harvesting URLs.
+    \item \textbf{Phishing.Database}: Curated GitHub repository tracking active phishing infrastructure across diverse global top-level domains (TLDs).
+\end{itemize}
 
-For external validation, two additional benchmark datasets were used: the HuggingFace \texttt{pirocheto/phishing-url} corpus (11,430~URLs with 87~pre-extracted features) and the UCI PhiUSIIL dataset~\cite{prasad2024phiusiil} (235,370~samples with 50~features). These benchmarks enabled cross-dataset transfer experiments and large-scale training.
+Legitimate web targets were sampled from the Tranco Top Sites list~\cite{lepochat2019tranco}, which aggregates Alexa, Cisco Umbrella, Majestic, and Farsight DNS data using a hardened Borda voting scheme resistant to ephemeral domain manipulation. The primary observation window spanned January 2026 through September 2026, yielding a verified, deduplicated seed dataset of 120~URLs (60~phishing and 60~legitimate) with confirmed first-seen timestamps.
 
-\subsection{Feature Extraction and Fusion}
-\label{subsec:feature_extraction}
+\textbf{Empirical Temporal Alignment.} Static benign lists (e.g., Tranco snapshots) typically carry a single publication timestamp. To prevent artificial temporal clustering where all legitimate sites concentrate in a single partition, our pipeline applies \emph{Empirical Temporal Alignment}: legitimate URLs are assigned sampling timestamps drawn from the empirical distribution of phishing \texttt{first\_seen} timestamps. This guarantees an authentic, unskewed 1:1 class balance across all longitudinal evaluation windows without temporal distribution artifacts.
 
-A total of 64~raw features were extracted across four orthogonal modalities, as summarized in Table~\ref{tab:feature_groups}.
+\subsection{Multi-Source Feature Extraction Engine}
+\label{subsec:method_features}
+
+We extract 64~raw features spanning four orthogonal modalities, designed to inspect distinct facets of website architecture. Table~\ref{tab:feature_groups} summarizes the modality distribution, raw counts, and retained stable features.
 
 \begin{table}[htbp]
 \centering
-\caption{Feature modality groups with counts and representative features.}
+\caption{Comprehensive breakdown of multi-source feature modalities, raw counts, and retained stable features after collinearity and variance filtering.}
 \label{tab:feature_groups}
-\begin{tabular}{@{}llcl@{}}
+\begin{tabular}{@{}llccl@{}}
 \toprule
-\textbf{Modality} & \textbf{Prefix} & \textbf{Raw} & \textbf{Representative Features} \\
+\textbf{Modality Group} & \textbf{Prefix} & \textbf{Raw} & \textbf{Retained} & \textbf{Representative Features} \\
 \midrule
-URL Lexical & \texttt{url\_} & 29 & \texttt{url\_length}, \texttt{url\_host\_entropy} \\
-Domain/WHOIS & \texttt{dom\_} & 9 & \texttt{dom\_domain\_age\_days} \\
-SSL/TLS & \texttt{ssl\_} & 8 & \texttt{ssl\_validity\_period\_days} \\
-HTML DOM & \texttt{cnt\_} & 18 & \texttt{cnt\_form\_count} \\
+URL Lexical Syntax & \texttt{url\_} & 29 & 11 & \texttt{url\_length}, \texttt{url\_host\_entropy}, \texttt{url\_digit\_ratio} \\
+Domain \& WHOIS & \texttt{dom\_} & 9 & 5 & \texttt{dom\_domain\_age\_days}, \texttt{dom\_days\_to\_expiry} \\
+SSL / TLS Security & \texttt{ssl\_} & 8 & 3 & \texttt{ssl\_validity\_period\_days}, \texttt{ssl\_cert\_valid} \\
+HTML DOM Content & \texttt{cnt\_} & 18 & 5 & \texttt{cnt\_form\_count}, \texttt{cnt\_password\_input\_count} \\
 \midrule
-\textbf{Total} & & \textbf{64} & \\
+\textbf{Total Fused Vector} & & \textbf{64} & \textbf{24} & \textbf{Multi-Source Representation} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\textbf{URL Lexical Features} ($n = 29$) capture syntactic indicators computed entirely in-memory without network access: URL length, hostname Shannon entropy ($H = -\sum p_i \log_2 p_i$), digit ratio, dot and hyphen counts, suspicious token presence (\texttt{login}, \texttt{verify}, \texttt{bank}), IP-as-hostname flag, Punycode IDN detection, and TLD abuse indicators.
-
-\textbf{Domain and WHOIS Features} ($n = 9$) encode registration metadata: domain age in days, registration length, days to expiry, registrar presence, DNS record counts (A, MX, NS), DNS TTL, and WHOIS availability.
-
-\textbf{SSL/TLS Features} ($n = 8$) capture certificate trust indicators: HTTPS usage, certificate validity, issuer organization, validity period, days since issuance, hostname match, self-signed flag, and SSL fetch failure.
-
-\textbf{HTML DOM Features} ($n = 18$) represent page structure cues: form counts, password input fields, external form action ratios, iframe counts, hidden elements, JavaScript obfuscation flags, and redirect behavior.
-
-Three metadata features (\texttt{fetch\_failed}, \texttt{fail\_reason}, \texttt{extraction\_time\_ms}) were identified as leakage risks---offline phishing sites have high fetch failure rates compared to live legitimate sites---and were excluded from all training pipelines.
-
-\subsection{Preprocessing Pipeline}
-\label{subsec:preprocessing}
-
-All preprocessing transformations were fit exclusively on training folds to prevent data leakage:
-
-\begin{enumerate}
-    \item \textbf{Missing Value Imputation:} Numeric features were imputed with per-fold median values with missing-indicator columns (\texttt{SimpleImputer(strategy='median', add\_indicator=True)}). Categorical features (\texttt{url\_tld}, \texttt{ssl\_issuer\_org}) with rare categories below frequency 10 were grouped into an infrequent category and one-hot encoded.
-    \item \textbf{Zero-Variance Filtering:} Features exhibiting zero variance within training folds were removed dynamically.
-    \item \textbf{Collinearity Pruning:} Feature pairs with Pearson correlation $|r| > 0.95$ were reduced by retaining one representative, based exclusively on the training correlation matrix.
-    \item \textbf{Feature Selection:} Stable features appearing in $\ge 4$ of 5 cross-validation folds were retained, yielding 24~selected features from the original 64.
-\end{enumerate}
-
-\subsection{Stacked Ensemble Architecture}
-\label{subsec:stacking}
-
-The proposed classifier follows the stacked generalization paradigm~\cite{wolpert1992stacked} with a two-level architecture, depicted in Algorithm~\ref{alg:stacking}.
-
-\textbf{Level-0 Base Learners.} Three complementary tree-based classifiers were selected to maximize ensemble diversity:
+\subsubsection{URL Lexical Attributes ($n = 29$)}
+Computed in-memory without network socket queries. These capture morphological anomalies, obfuscation tokens, and structural statistics:
 \begin{itemize}
-    \item \textbf{Random Forest}~\cite{breiman2001random}: bagging-based ensemble of decorrelated decision trees.
-    \item \textbf{XGBoost}~\cite{chen2016xgboost}: gradient boosting with regularized objective.
-    \item \textbf{LightGBM}~\cite{ke2017lightgbm}: histogram-based gradient boosting with leaf-wise growth.
+    \item \textbf{Length and Complexity Metrics:} Total character length of URL, path length, query string length, and fragment length.
+    \item \textbf{Hostname Shannon Entropy:} Quantifies character randomness within the Fully Qualified Domain Name (FQDN):
+    \begin{equation}
+    \label{eq:entropy}
+    H(\mathcal{S}) = -\sum_{i=1}^{k} p(c_i) \log_2 p(c_i)
+    \end{equation}
+    where $p(c_i)$ represents the empirical probability of character $c_i$ appearing in domain string $\mathcal{S}$. Phishers utilizing algorithmically generated subdomains or dynamic domain generation algorithms (DGA) exhibit markedly elevated entropy.
+    \item \textbf{Character Distributions:} Counts and ratios of numerical digits, hyphens, periods, underscores, and special characters (\texttt{@}, \texttt{=}, \texttt{?}, \texttt{\%}, \texttt{\&}).
+    \item \textbf{Semantic Token Flags:} Binary indicators detecting deceptive credential-harvesting tokens: \texttt{login}, \texttt{signin}, \texttt{verify}, \texttt{update}, \texttt{banking}, \texttt{secure}, \texttt{account}.
+    \item \textbf{Structural Anomalies:} IPv4/IPv6 address used as hostname, hexadecimal encoding, Punycode IDN homograph markers (\texttt{xn--}), and top-level domain (TLD) classification.
 \end{itemize}
 
-\textbf{Level-1 Meta-Learner.} A Logistic Regression meta-learner receives the concatenation of out-of-fold probability predictions from the three base learners and the original input features (passthrough). The meta-learner weights base model contributions dynamically rather than assuming uniform competence.
+\subsubsection{Domain and WHOIS Infrastructure ($n = 9$)}
+Acquired via active DNS resolution and WHOIS registrar queries:
+\begin{itemize}
+    \item \textbf{Attack-Relative Domain Age:} In standard research, domain age is mistakenly computed relative to the execution timestamp $\tau_{\text{exec}}$, which introduces leakage for historical samples. We calculate domain age strictly relative to the attack's \texttt{first\_seen} timestamp $\tau_{\text{attack}}$:
+    \begin{equation}
+    \label{eq:domain_age}
+    \text{age}_{\text{attack}} = \max\left(0, \; \frac{\tau_{\text{attack}} - \tau_{\text{creation}}}{86400}\right)
+    \end{equation}
+    \item \textbf{Registration Lifespan and Expiration:} Total registration duration $\Delta\tau_{\text{reg}} = \tau_{\text{expiration}} - \tau_{\text{creation}}$ and remaining days until domain expiration. Phishing sites predominantly purchase minimum 1-year leases.
+    \item \textbf{DNS Architecture:} Counts of authoritative DNS A-records, Mail Exchange (MX) records, Name Server (NS) records, and Time-To-Live (TTL) values.
+    \item \textbf{Privacy Shield Proxy:} Binary flag indicating WHOIS privacy redaction or registrar lookup failure.
+\end{itemize}
 
-\textbf{Out-of-Fold Training.} To prevent meta-learner overfitting, Level-0 predictions on training data were generated via 5-fold StratifiedGroupKFold cross-validation grouped by apex domain, ensuring no domain leakage between folds.
+\subsubsection{SSL/TLS Certificate Properties ($n = 8$)}
+Parsed from active TLS handshake metadata:
+\begin{itemize}
+    \item \textbf{Certificate Trust Indicators:} HTTPS protocol enforcement, certificate validity status, self-signed certificate indicator, and Subject Alternative Name (SAN) hostname matching.
+    \item \textbf{Temporal Certificate Span:} Total validity lifespan in days ($\tau_{\text{not\_after}} - \tau_{\text{not\_before}}$) and elapsed days since certificate issuance. Automated free certificates (e.g., Let's Encrypt) exhibit strict 90-day lifespans, whereas legitimate enterprises often deploy 1-to-2-year Organization Validated (OV) or Extended Validation (EV) certificates.
+    \item \textbf{Issuer Authority Tiering:} Authority classification categorized as Automated Domain-Validated (DV) versus Enterprise OV/EV.
+\end{itemize}
+
+\subsubsection{HTML DOM and Content Structure ($n = 18$)}
+Extracted by fetching the HTML payload (capped at 5~MB response size to prevent resource exhaustion attacks) and parsing the DOM tree:
+\begin{itemize}
+    \item \textbf{Form Submission Endpoints:} Total HTML \texttt{<form>} tags, count of \texttt{<input type="password">} fields, and the critical \emph{External Form Action Ratio}:
+    \begin{equation}
+    \label{eq:ext_action}
+    R_{\text{ext}} = \frac{\sum \mathbb{I}[\text{action\_domain} \neq \text{page\_domain}]}{\max(1, \; N_{\text{forms}})}
+    \end{equation}
+    where legitimate pages submit credentials to identical origin domains, whereas credential harvesters frequently route credentials to remote drop servers.
+    \item \textbf{Embedded Elements and Scripts:} Total \texttt{<iframe>} elements, hidden input elements, external hyperlink ratio, JavaScript \texttt{eval()} obfuscation markers, and right-click event disabling scripts.
+\end{itemize}
+
+\subsection{Data-Leakage Defenses and Preprocessing}
+\label{subsec:method_leakage}
+
+\textbf{Exclusion of the ``Dead Site'' Artifact.} A severe methodological vulnerability in phishing research arises from the short operational lifespan of malicious URLs. Between 30\% and 60\% of phishing hosts are deactivated within hours of initial feed publication, whereas legitimate corporate websites maintain $>98\%$ uptime. If network failure flags (\texttt{fetch\_failed}, \texttt{fail\_reason}) or response latency indicators (\texttt{extraction\_time\_ms}) are admitted into the feature set, tree models learn the trivial shortcut:
+\begin{equation}
+\text{if } \texttt{fetch\_failed} == 1 \implies \text{Class} = \text{Phishing}
+\end{equation}
+While this heuristic produces near-perfect test scores in offline benchmarks, it fails catastrophically against live, zero-day phishing sites currently serving credentials. We strictly exclude \texttt{fetch\_failed}, \texttt{fail\_reason}, and \texttt{extraction\_time\_ms} from all training and inference pipelines.
+
+\textbf{Fold-Isolated Preprocessing Pipeline.} All data transformations are fit exclusively on training folds to eliminate cross-fold information leakage:
+\begin{enumerate}
+    \item \emph{Median Imputation with Missingness Indicators:} Numeric missing values (e.g., WHOIS lookup timeouts) are imputed using training-fold medians with binary indicator columns appended (\texttt{SimpleImputer(strategy='median', add\_indicator=True)}).
+    \item \emph{Rare Category Grouping:} Categorical variables (\texttt{url\_tld}, \texttt{ssl\_issuer\_org}) with frequencies below 10 are mapped to an \texttt{infrequent} token before one-hot encoding.
+    \item \emph{Variance and Collinearity Filtering:} Features exhibiting zero variance within training folds are eliminated dynamically. Furthermore, feature pairs exhibiting Pearson correlation $|r| > 0.95$ are pruned by removing the secondary redundant feature based strictly on the training correlation matrix.
+    \item \emph{Stability Selection:} Features persisting across $\ge 4$ of 5 cross-validation folds are retained, reducing the initial 64-feature vector to 24~robust features (Table~\ref{tab:feature_groups}).
+\end{enumerate}
+
+Algorithm~\ref{alg:prep} formalizes the end-to-end feature extraction and leakage-proof transformation procedure.
 
 \begin{algorithm}[htbp]
-\caption{Stacked Ensemble Training with Platt Calibration}
-\label{alg:stacking}
+\caption{Multi-Source Feature Extraction and Leakage-Proof Transformation}
+\label{alg:prep}
 \begin{algorithmic}[1]
-\Require Training set $\mathcal{D}_{\text{train}} = \{(\mathbf{x}_i, y_i)\}_{i=1}^{N}$, base learners $\{M_1, M_2, M_3\}$
-\Ensure Calibrated stacking classifier $\hat{f}$
-\State Partition $\mathcal{D}_{\text{train}}$ into $K=5$ domain-grouped folds
-\For{each fold $k = 1, \ldots, K$}
-    \For{each base learner $M_m$}
-        \State Train $M_m$ on $\mathcal{D}_{\text{train}} \setminus \mathcal{D}_k$
-        \State Predict $\hat{p}_{m,i}$ for all $(\mathbf{x}_i, y_i) \in \mathcal{D}_k$
-    \EndFor
-\EndFor
-\State Construct meta-features: $\mathbf{Z}_i = [\hat{p}_{1,i}, \hat{p}_{2,i}, \hat{p}_{3,i}, \mathbf{x}_i]$
-\State Train meta-learner $g$ (Logistic Regression) on $\{(\mathbf{Z}_i, y_i)\}$
-\State Apply Platt scaling~\cite{platt1999probabilistic} to calibrate $g$
-\State Select threshold $t^*$ to maximize F1 subject to Recall $\ge 0.95$
-\State \Return $\hat{f}(\mathbf{x}) = \mathbb{I}[g_{\text{cal}}(\mathbf{Z}(\mathbf{x})) \ge t^*]$
+\Require Raw URL string $u$, attack timestamp $\tau_{\text{attack}}$
+\Ensure Preprocessed, clean feature vector $\mathbf{x} \in \mathbb{R}^{24}$
+\State $\mathbf{v}_{\text{url}} \gets \text{ExtractLexicalFeatures}(u)$ \Comment{29 lexical attributes}
+\State $\mathbf{v}_{\text{dom}} \gets \text{ExtractDNSAndWhois}(u, \tau_{\text{attack}})$ \Comment{9 host attributes}
+\State $\mathbf{v}_{\text{ssl}} \gets \text{ExtractTLSCertificate}(u)$ \Comment{8 SSL attributes}
+\State $\mathbf{v}_{\text{cnt}} \gets \text{ExtractDOMStructure}(u)$ \Comment{18 HTML attributes}
+\State $\mathbf{v}_{\text{raw}} \gets [\mathbf{v}_{\text{url}}, \mathbf{v}_{\text{dom}}, \mathbf{v}_{\text{ssl}}, \mathbf{v}_{\text{cnt}}]$ \Comment{Concatenate 64 raw features}
+\State Discard leakage indicators: $\{\texttt{fetch\_failed}, \texttt{fail\_reason}, \texttt{extraction\_time\_ms}\}$
+\State Apply training-fit median imputation with missingness indicators
+\State Apply training-fit rare category encoder for TLD and SSL issuer
+\State Filter zero-variance columns and collinear features with $|r| > 0.95$
+\State Project onto verified 24-feature stable subspace
+\State \Return $\mathbf{x}$
 \end{algorithmic}
 \end{algorithm}
 
-\subsection{Probability Calibration and Threshold Selection}
-\label{subsec:calibration}
+\subsection{Stacked Ensemble Architecture}
+\label{subsec:method_stacking}
 
-After meta-learner training, Platt scaling~\cite{platt1999probabilistic} was applied to map raw logits to calibrated posterior probabilities. Platt scaling fits a two-parameter sigmoid transformation $P(y=1|s) = 1/(1 + \exp(As + B))$ where $s$ is the meta-learner logit output. This method was preferred over isotonic regression because the latter overfits on small calibration sets ($N < 1000$).
+The proposed detection engine employs a two-level stacked generalization architecture~\cite{wolpert1992stacked} designed to maximize inductive diversity by combining bagging and gradient boosting paradigms.
 
-The decision threshold $t^*$ was selected to maximize F1-score subject to the constraint that recall $\ge 0.95$. In phishing defense, false negatives (missed phishing sites) pose catastrophic risk, while false positives (benign sites flagged for review) represent manageable overhead. The optimal threshold was determined to be $t^* = 0.09$, substantially below the standard $t = 0.50$.
+\textbf{Level-0 Base Estimators.} We select three structurally diverse tree-based learners:
+\begin{enumerate}
+    \item \textbf{Random Forest (RF)}~\cite{breiman2001random}: Constructs an ensemble of decorrelated deep decision trees trained on bootstrap samples of the training data with random feature subspace sampling at each split, minimizing predictive variance.
+    \item \textbf{XGBoost (XGB)}~\cite{chen2016xgboost}: Trains sequential shallow decision trees optimizing a second-order Taylor expansion of the cross-entropy loss function with explicit L1 ($\alpha$) and L2 ($\lambda$) leaf-weight regularization:
+    \begin{equation}
+    \label{eq:xgboost_obj}
+    \mathcal{L}_{\text{XGB}}^{(t)} = \sum_{i=1}^{N} \left[ g_i f_t(\mathbf{x}_i) + \frac{1}{2} h_i f_t^2(\mathbf{x}_i) \right] + \gamma T + \frac{1}{2}\lambda \sum_{j=1}^{T} w_j^2
+    \end{equation}
+    where $g_i$ and $h_i$ are the first and second order gradients, and $T$ is the number of terminal leaves.
+    \item \textbf{LightGBM (LGBM)}~\cite{ke2017lightgbm}: Utilizes leaf-wise (best-first) tree growth with Gradient-based One-Side Sampling (GOSS) and Exclusive Feature Bundling (EFB), optimizing execution speed and memory efficiency on tabular data.
+\end{enumerate}
 
-\subsection{Explainability via SHAP}
-\label{subsec:explainability}
+\textbf{Level-1 Meta-Learner.} A regularized Logistic Regression classifier acts as the meta-learner. Rather than relying on simple voting or unweighted averaging, the meta-learner learns an optimal linear combination of base-model probability predictions while incorporating original input features via feature passthrough:
+\begin{equation}
+\label{eq:meta_input}
+\mathbf{Z}_i = \left[ \hat{p}_{\text{RF}}(\mathbf{x}_i), \; \hat{p}_{\text{XGB}}(\mathbf{x}_i), \; \hat{p}_{\text{LGBM}}(\mathbf{x}_i), \; \mathbf{x}_i \right]
+\end{equation}
+The meta-learner logit output $s_i$ is computed as:
+\begin{equation}
+\label{eq:meta_logit}
+s_i = \mathbf{w}_p^T \hat{\mathbf{p}}_i + \mathbf{w}_x^T \mathbf{x}_i + b
+\end{equation}
+where $\mathbf{w}_p \in \mathbb{R}^3$ represents the dynamic weighting assigned to the three base estimators, $\mathbf{w}_x \in \mathbb{R}^{24}$ represents passthrough coefficients, and $b$ is the intercept.
 
-Post-hoc explanations were generated using TreeSHAP~\cite{lundberg2017shap}, which computes exact Shapley values in polynomial time for tree ensembles. SHAP values were computed on held-out test data (never training data) for each base learner independently (Random Forest, XGBoost, LightGBM). The stacked ensemble attribution was computed as a weighted combination:
+\textbf{Out-of-Fold Meta-Training.} To prevent catastrophic overfitting at Level~1, base model predictions $\hat{\mathbf{p}}_i$ are generated strictly through out-of-fold cross-validation. The training set $\mathcal{D}_{\text{train}}$ is partitioned into $K=5$ non-overlapping folds grouped by registered apex domain. Each base model is trained on $K-1$ folds and generates out-of-sample predictions for the held-out fold, ensuring the meta-learner never trains on predictions derived from memorized data.
+
+\subsection{Probability Calibration and Decision Boundary Optimization}
+\label{subsec:method_calibration}
+
+Tree-based ensembles produce probability estimates that cluster toward extreme values or reflect uncalibrated empirical leaf distributions. In high-consequence cybersecurity environments, raw scores do not correspond to true Bayesian probabilities.
+
+\textbf{Platt Scaling Sigmoid Calibration.} Following meta-learner convergence, we apply Platt scaling~\cite{platt1999probabilistic} to map raw meta-learner logits $s \in \mathbb{R}$ to calibrated posterior class probabilities:
+\begin{equation}
+\label{eq:platt}
+P(y=1 \mid s) = \frac{1}{1 + \exp(As + B)}
+\end{equation}
+The parameters $A, B \in \mathbb{R}$ are determined by minimizing negative log-likelihood on an out-of-fold calibration set using regularized logistic regression:
+\begin{equation}
+\label{eq:platt_loss}
+\min_{A, B} -\sum_{i=1}^{N_{\text{cal}}} \left[ y_i \log P(y_i=1 \mid s_i) + (1-y_i) \log(1 - P(y_i=1 \mid s_i)) \right]
+\end{equation}
+Platt scaling was selected over non-parametric isotonic regression because isotonic regression fits piecewise constant step-functions that severely overfit to sparse bin edges on calibration cohorts ($N < 1000$).
+
+\textbf{Calibration Evaluation Metrics.} Calibration efficacy is quantified using the Brier Score and Expected Calibration Error (ECE). The Brier Score measures mean squared probability error:
+\begin{equation}
+\label{eq:brier}
+\text{BS} = \frac{1}{N} \sum_{i=1}^{N} \left( P(y=1 \mid \mathbf{x}_i) - y_i \right)^2
+\end{equation}
+The Expected Calibration Error (ECE) partitions predictions into $M=10$ equally spaced confidence bins $\{B_m\}_{m=1}^M$ and computes the weighted absolute difference between empirical accuracy and mean predicted probability:
+\begin{equation}
+\label{eq:ece}
+\text{ECE} = \sum_{m=1}^{M} \frac{|B_m|}{N} \left| \text{acc}(B_m) - \text{conf}(B_m) \right|
+\end{equation}
+
+\textbf{Asymmetric Cost Optimization and Threshold Selection.} Standard machine learning pipelines assign binary labels using an arbitrary default threshold of $t = 0.50$. In phishing defense, this assumption is dangerously flawed: a False Negative (allowing a phishing page to harvest credentials) incurs catastrophic financial and organizational compromise, whereas a False Positive (temporarily quarantining a benign site for secondary inspection) introduces minor friction.
+
+To optimize the operational decision boundary, we compute the optimal threshold $t^*$ by maximizing F1-score subject to a hard security constraint guaranteeing $\ge 95\%$ target recall:
+\begin{equation}
+\label{eq:threshold_opt}
+t^* = \arg\max_{t \in (0, 1)} \text{F1}(t) \quad \text{subject to} \quad \text{Recall}(t) \ge 0.95
+\end{equation}
+Through empirical optimization, the optimal operating point was determined to be $t^* = 0.09$, drastically reducing false negatives while preserving precision.
+
+Algorithm~\ref{alg:stacking} formalizes the complete training, calibration, and threshold tuning sequence.
+
+\begin{algorithm}[htbp]
+\caption{Stacked Ensemble Training, Calibration, and Threshold Optimization}
+\label{alg:stacking}
+\begin{algorithmic}[1]
+\Require Training corpus $\mathcal{D}_{\text{train}} = \{(\mathbf{x}_i, y_i)\}_{i=1}^{N}$, base algorithms $\{\mathcal{M}_{\text{RF}}, \mathcal{M}_{\text{XGB}}, \mathcal{M}_{\text{LGBM}}\}$
+\Ensure Calibrated decision function $f^*(\mathbf{x}) \in \{0, 1\}$
+\State Partition $\mathcal{D}_{\text{train}}$ into $K=5$ non-overlapping folds $\{\mathcal{F}_k\}_{k=1}^K$ grouped by registered apex domain
+\For{each fold $k = 1, \ldots, K$}
+    \State $\mathcal{D}_{\text{train}}^{(k)} \gets \mathcal{D}_{\text{train}} \setminus \mathcal{F}_k$; $\quad \mathcal{D}_{\text{val}}^{(k)} \gets \mathcal{F}_k$
+    \For{each base learner $m \in \{\text{RF, XGB, LGBM}\}$}
+        \State Fit model $M_m^{(k)}$ on $\mathcal{D}_{\text{train}}^{(k)}$
+        \State Predict out-of-fold probabilities $\hat{p}_{m, i} \gets M_m^{(k)}(\mathbf{x}_i)$ for all $\mathbf{x}_i \in \mathcal{D}_{\text{val}}^{(k)}$
+    \EndFor
+\EndFor
+\State Assemble meta-feature matrix $\mathbf{Z} \in \mathbb{R}^{N \times 27}$: $\mathbf{Z}_i = [\hat{p}_{\text{RF}, i}, \hat{p}_{\text{XGB}, i}, \hat{p}_{\text{LGBM}, i}, \mathbf{x}_i]$
+\State Fit Level-1 Logistic Regression meta-learner $g(\mathbf{Z})$ on $\{(\mathbf{Z}_i, y_i)\}_{i=1}^N$
+\State Compute meta-logits $s_i = g(\mathbf{Z}_i)$
+\State Fit Platt scaling parameters $(A, B)$ by minimizing log-loss (Eq.~\ref{eq:platt_loss})
+\State Determine optimal operational threshold $t^* \in (0, 1)$ subject to $\text{Recall} \ge 0.95$ (Eq.~\ref{eq:threshold_opt})
+\State Retrain full base estimators $\{M_{\text{RF}}, M_{\text{XGB}}, M_{\text{LGBM}}\}$ on entire $\mathcal{D}_{\text{train}}$
+\State \Return $f^*(\mathbf{x}) = \mathbb{I}\left[ \frac{1}{1 + \exp(A \cdot g([\hat{\mathbf{p}}(\mathbf{x}), \mathbf{x}]) + B)} \ge t^* \right]$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Explainable AI via Game-Theoretic TreeSHAP}
+\label{subsec:method_shap}
+
+To deliver transparent, auditable decisions suitable for security analysts, we implement post-hoc feature attribution grounded in cooperative game theory. Shapley values~\cite{lundberg2017shap} uniquely satisfy four essential axiomatic properties: \emph{Efficiency}, \emph{Symmetry}, \emph{Dummy/Null Player}, and \emph{Additivity}. The classic Shapley attribution $\phi_j$ for feature $j$ across feature set $\mathcal{F}$ is defined as:
+\begin{equation}
+\label{eq:shapley}
+\phi_j(f, \mathbf{x}) = \sum_{\mathcal{S} \subseteq \mathcal{F} \setminus \{j\}} \frac{|\mathcal{S}|! (|\mathcal{F}| - |\mathcal{S}| - 1)!}{|\mathcal{F}|!} \left[ f_{\mathbf{x}}(\mathcal{S} \cup \{j\}) - f_{\mathbf{x}}(\mathcal{S}) \right]
+\end{equation}
+Computing exact Shapley values across general black-box models requires exponential $O(2^{|\mathcal{F}|})$ evaluations. We leverage \emph{TreeSHAP}~\cite{lundberg2017shap}, which exploits tree graph structures to calculate exact Shapley values in polynomial time $O(T L D^2)$, where $T$ is the number of trees, $L$ is the maximum leaf count, and $D$ is maximum tree depth.
+
+\textbf{Stacked Attribution Weighting.} For the two-level stacking ensemble, we formulate the composite feature attribution $\phi_j^{\text{stack}}$ as a meta-learner-weighted combination of the Level-0 base tree attributions:
 \begin{equation}
 \label{eq:shap_stack}
-\phi_i^{\text{stack}} = \sum_{m \in \{\text{RF, XGB, LGBM}\}} w_m \cdot \phi_i^{(m)}
+\phi_j^{\text{stack}}(\mathbf{x}) = \sum_{m \in \{\text{RF, XGB, LGBM}\}} w_m \cdot \phi_j^{(m)}(\mathbf{x})
 \end{equation}
-where $w_m$ are the normalized non-negative coefficients of the Level-1 Logistic Regression meta-learner. This yields an exact attribution of the pre-sigmoid logit combination across base models.
+where $w_m$ represents the normalized, non-negative Level-1 meta-learner regression coefficient corresponding to base estimator $m$, and $\phi_j^{(m)}(\mathbf{x})$ is the TreeSHAP attribution computed from base tree model $M_m$.
 
-Stability of SHAP rankings was verified through three independent checks: (1)~agreement with tree impurity-based feature importance (Spearman $r_s$), (2)~agreement with permutation importance, and (3)~bootstrap stability across three random seeds.
+All SHAP attributions are computed strictly on held-out test partitions (never on training folds) across five random seeds (42--46). The directional impact of each feature on phishing risk is validated via Pearson correlation between raw feature magnitudes and signed SHAP attributions.

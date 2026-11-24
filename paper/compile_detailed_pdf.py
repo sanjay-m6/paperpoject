@@ -74,7 +74,6 @@ html_content = f"""<!DOCTYPE html>
   .two-column {{
     column-count: 2;
     column-gap: 0.28in;
-    column-rule: 0.5px solid #eaeaea;
   }}
   h2.sec-heading {{
     font-size: 10pt;

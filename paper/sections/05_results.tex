@@ -44,7 +44,7 @@ Table~\ref{tab:comparison} details comparative performance across all architectu
 \centering
 \caption{Classification benchmark across architectures and validation protocols. All models utilize full fusion features except CharCNN (raw URL characters).}
 \label{tab:comparison}
-\begin{tabular}{@{}llcccc@{}}
+\begin{tabular}{@{}llccc@{}}
 \toprule
 \textbf{Model} & \textbf{Protocol} & \textbf{Acc.} & \textbf{F1} & \textbf{AUC} \\
 \midrule
@@ -245,3 +245,8 @@ Decision Tree & 0.09 $\pm$ 0.00 & $\sim$10,917 \\
 \end{table}
 
 The stacked ensemble evaluates predictions in 24.04~ms, while single gradient boosting trees require under 0.40~ms. In live operation, network round-trips (DNS lookup: $\sim$32~ms, TLS handshake: $\sim$19~ms, HTTP GET: $\sim$45~ms) account for over 98\% of total inspection time. The serialized model occupies 198.44~KB on disk, supporting lightweight deployment inside client browser extensions and proxy edge nodes.
+
+\subsection{Error Analysis}
+\label{subsec:error_analysis}
+
+Error analysis was conducted using calibrated thresholds across all experimental conditions. At the operational threshold $t^* = 0.09$, the proposed stacking ensemble produced zero false negatives on all validation protocols. Un-tuned Logistic Regression operating on URL-only features was the only configuration to exhibit classification errors: one false negative (a phishing URL containing a \texttt{bank} token with moderate character length) at default $t = 0.50$, and benign false positives at $t = 0.09$ for legitimate administrative portals registered under uncommon generic TLDs (\texttt{.top}, \texttt{.info}, \texttt{.xyz}). Incorporating multi-source features (domain age and verified SSL certificate attributes) eliminated these borderline errors, verifying that feature fusion provides critical disambiguation when lexical indicators alone are ambiguous.

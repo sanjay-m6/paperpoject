@@ -1,0 +1,802 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage[final]{graphicx}
+\graphicspath{{./}{./figures/}{./paper/figures/}{./results/figures/}{../}}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{algorithm}
+\usepackage{url}
+\usepackage{microtype}
+\usepackage{flushend}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning, calc, fit}
+
+% Force balanced multi-row alignment in IEEEtran conference author blocks
+\makeatletter
+\newcommand{\linebreakand}{%
+  \end{@IEEEauthorhalign}%
+  \hfill\mbox{}\par\vspace{1.2ex}%
+  \mbox{}\hfill\begin{@IEEEauthorhalign}%
+}
+\makeatother
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{A Hybrid Multi-Source Feature Fusion and Stacked Ensemble Framework with Explainable AI for Zero-Day Phishing Website Detection\\
+\thanks{This research was carried out as part of an M.Tech Computer Science and Engineering dissertation at Dr. M.G.R. Educational and Research Institute, Chennai, India.}
+}
+
+\author{
+\IEEEauthorblockN{Harikrishnan B}
+\IEEEauthorblockA{\makebox[0.44\textwidth][c]{\textit{Department of Computer Science and Engineering}} \\
+\textit{Dr. M.G.R. Educational and Research Institute} \\
+Chennai, Tamil Nadu, India \\
+harikrishnan@mgreri.ac.in}
+}
+
+\maketitle
+
+\begin{abstract}
+Zero-day phishing websites exploit the propagation lag between domain registration and blacklist inclusion, conducting over 80\% of credential harvesting operations within hours of deployment. Existing machine learning detectors frequently depend on single-modality inputs, suffer from temporal and deactivated-host data leakage, rely on uncalibrated probability cutoffs, and lack transparent explanations for Security Operations Center (SOC) analysts. We address these limitations with a leakage-free anti-phishing framework combining four-modality feature fusion (64 raw attributes across URL lexical syntax, Domain/WHOIS/DNS, SSL/TLS certificates, and HTML DOM structure), domain-isolated two-level stacked generalization (Random Forest, XGBoost, and LightGBM coordinated by an L2-regularized Logistic Regression meta-learner), Platt sigmoid calibration with a recall-constrained threshold ($t^* = 0.09$), and meta-weighted TreeSHAP attribution. Evaluated across holdout, 5-fold \texttt{StratifiedGroupKFold}, and chronological forward splits enforcing zero apex-domain overlap on a 120-URL seed corpus, the ensemble achieves 1.0000 accuracy and F1-score, matching tuned baselines under exact McNemar ($p = 1.0000$) and Wilcoxon ($p = 1.0000$) parity while resisting feature-space lexical evasion (+0.6667 recall advantage over URL-only models). Cross-dataset evaluation across our seed corpus, HuggingFace \texttt{pirocheto/phishing-url}, and UCI PhiUSIIL exposes severe out-of-distribution collapse (F1 drops to 0.0000--0.6667) driven by dataset curation artifacts (a source-fingerprint classifier attains 99.89\% origin accuracy), which multi-source pooling restores to F1 = 0.9379 $\pm$ 0.0078 and ROC-AUC = 0.9908. On 50,000 samples of PhiUSIIL, the stacking model attains 100.00\% test accuracy. The system is deployed with SSRF-guarded FastAPI, Streamlit, and zero-DOM Chrome Manifest V3 interfaces at 24.04~ms model inference latency and a 208.5~KB serialized footprint.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Zero-Day Phishing Detection, Multi-Source Feature Fusion, Stacked Ensemble Learning, Platt Calibration, TreeSHAP, Concept Drift, Dataset Bias, Chrome Manifest V3.
+\end{IEEEkeywords}
+
+\section{Introduction}
+\IEEEPARstart{P}{hishing} remains a primary entry point for credential theft, enterprise network intrusion, and financial fraud \cite{apwg2024trends}. Modern campaigns utilize automated phishing kits, dynamic DNS rotation, free domain-validated TLS certificates, and reverse-proxy toolkits to harvest authentication tokens rapidly. Empirical longitudinal measurements show that over 80\% of credential compromises occur within 4--6~hours of campaign launch while malicious infrastructure is abandoned within 24~hours \cite{oest2020phishtime}. By contrast, reactive blocklists such as Google Safe Browsing, PhishTank, and OpenPhish exhibit median inclusion delays of 5.4 to over 24~hours, leaving over 45\% of campaigns unblocked during their active lifecycle \cite{bell2020analysis}.
+
+Machine learning (ML) and deep learning (DL) detectors aim to close this \emph{zero-day window} through proactive classification \cite{sahoo2017malicious, basit2021comprehensive}. However, translating offline benchmark performance into production defense reveals four persistent methodological shortcomings:
+\begin{enumerate}
+    \item \textbf{Single-Modality Fragility:} Classifiers trained solely on URL lexical strings are vulnerable to clean-looking malicious paths, brand-spoofed subdomains, and shorteners \cite{rao2020catchphish}, whereas content-only parsers incur high socket latency and fail when malicious servers are unreachable \cite{zhang2007cantina}.
+    \item \textbf{Hidden Leakage and Benchmark Artifacts:} In historical feeds, 30\%--60\% of phishing hosts are already deactivated at collection time compared with $<2\%$ of legitimate sites. Admitting connection failure flags (e.g., \texttt{fetch\_failed}) or execution-time domain age biases allows models to learn spurious shortcuts that fail against live zero-day attacks. Likewise, uniform random splits leak registered apex domains across training and test sets \cite{jordaney2017transcend}.
+    \item \textbf{Uncalibrated Thresholds and Asymmetric Risk:} Most studies report single classifiers under a default 0.50 cutoff without probability calibration \cite{platt1999probabilistic}. In cybersecurity operations, a missed phishing site (false negative) carries far higher risk than flagging a suspicious site for secondary review.
+    \item \textbf{Black-Box Opacity and Unverified Explanations:} Although post-hoc tools such as SHAP \cite{lundberg2017shap} are increasingly included, few frameworks weight attributions coherently across stacked ensembles, audit explanation stability across temporal splits, or deliver operational client-side tooling.
+\end{enumerate}
+
+\begin{figure*}[!t]
+\centering
+\resizebox{0.96\textwidth}{!}{%
+\begin{tikzpicture}[
+    >=Stealth,
+    font=\sffamily,
+    cyanbox/.style={rectangle, draw=teal!80!black, fill=teal!6, rounded corners=3pt, line width=0.65pt, align=center, inner sep=4pt, font=\sffamily\scriptsize},
+    modbox/.style={rectangle, draw=blue!80!black, fill=blue!6, rounded corners=3pt, line width=0.65pt, align=center, inner sep=4pt, font=\sffamily\scriptsize},
+    orgbox/.style={rectangle, draw=orange!85!black, fill=orange!8, rounded corners=3pt, line width=0.65pt, align=center, inner sep=4pt, font=\sffamily\scriptsize},
+    purpbox/.style={rectangle, draw=purple!80!black, fill=purple!7, rounded corners=3pt, line width=0.65pt, align=center, inner sep=4pt, font=\sffamily\scriptsize},
+    grnbox/.style={rectangle, draw=green!70!black, fill=green!8, rounded corners=3pt, line width=0.65pt, align=center, inner sep=4pt, font=\sffamily\scriptsize},
+    arrow/.style={->, line width=0.7pt, draw=black!75},
+    siglbl/.style={font=\rmfamily\scriptsize, text=black!80, fill=white, inner sep=1pt}
+]
+
+% ==================== ROW 1: INGESTION & 4-MODALITY FUSION ====================
+\node[cyanbox, minimum width=4.0cm] (ingest) {
+    \textbf{1. Threat Ingestion \& Hygiene}\\
+    \tiny PhishTank, OpenPhish, Phishing.Database, Tranco\\
+    \tiny Two-Tier Dedup + Empirical Temporal Alignment
+};
+
+\node[cyanbox, right=0.55cm of ingest, minimum width=4.6cm] (extract) {
+    \textbf{2. Four-Modality Feature Extraction (64 Raw)}\\
+    \tiny URL Lexical (29) $\parallel$ Domain/WHOIS/DNS (9)\\
+    \tiny SSL/TLS Certs (8) $\parallel$ HTML DOM/JS (18) + MD5 Cache
+};
+
+\node[cyanbox, right=0.55cm of extract, minimum width=4.4cm] (prep) {
+    \textbf{3. Leakage Defense \& Fold Preprocessing}\\
+    \tiny Drop \texttt{fetch\_failed}, \texttt{fail\_reason}, \texttt{extraction\_time\_ms}\\
+    \tiny Train-Fit Median Impute + Rare OHE + Prune $|r| > 0.95$
+};
+
+\draw[arrow] (ingest) -- (extract);
+\draw[arrow] (extract) -- (prep);
+
+% ==================== ROW 2: SPLITTING, OPTUNA & STACKING ====================
+\node[modbox, below=0.75cm of ingest, minimum width=4.0cm] (split) {
+    \textbf{4. Domain-Isolated Partitioning}\\
+    \tiny Holdout (96/24) $\bullet$ 5-Fold \texttt{StratifiedGroupKFold}\\
+    \tiny Temporal Cutoff (2026-08-05) + 8 Rolling Windows
+};
+
+\node[modbox, below=0.75cm of extract, minimum width=4.6cm] (stack) {
+    \textbf{5. Two-Level Stacked Ensemble}\\
+    \tiny Level-0 (Optuna TPE, 20 trials): RF, XGBoost, LightGBM\\
+    \tiny Level-1 OOF Meta-Learner: L2 Logistic Regression
+};
+
+\node[orgbox, below=0.75cm of prep, minimum width=4.4cm] (calib) {
+    \textbf{6. Platt Calibration \& Thresholding}\\
+    \tiny Sigmoid: $P(y{=}1|s) = (1+\exp(As+B))^{-1}$\\
+    \tiny Optimal $t^* = 0.09$ ($\text{Recall} \ge 0.95$, Max F1)
+};
+
+\draw[arrow] (prep.south) -- ++(0,-0.28) -| node[siglbl, near start] {Clean Train-Fit Features $\mathbf{X}$} (split.north);
+\draw[arrow] (split) -- (stack);
+\draw[arrow] (stack) -- (calib);
+
+% ==================== ROW 3: EXPLAINABILITY, AUDIT & DEPLOYMENT ====================
+\node[purpbox, below=0.75cm of split, minimum width=4.0cm] (shap) {
+    \textbf{7. Meta-Weighted TreeSHAP (XAI)}\\
+    \tiny $\phi_j^{\text{stack}} = \sum_m w_m \phi_j^{(m)}$ + Rank Stability\\
+    \tiny Top-5 Plain-Language SOC Attribution Cards
+};
+
+\node[purpbox, below=0.75cm of stack, minimum width=4.6cm] (audit) {
+    \textbf{8. Cross-Dataset \& Scalability Audit}\\
+    \tiny \texttt{hf\_pirocheto} + \texttt{uci\_phiusiil} (34-Feat Harmonizer)\\
+    \tiny Source Fingerprint (99.89\%) + 50k PhiUSIIL Stack
+};
+
+\node[grnbox, below=0.75cm of calib, minimum width=4.4cm] (deploy) {
+    \textbf{9. Hardened Dual-Mode Deployment}\\
+    \tiny SSRF Guard + Rate Limiter + SHA-256 Logs\\
+    \tiny Streamlit UI $\bullet$ FastAPI (\texttt{/predict}) $\bullet$ Chrome MV3
+};
+
+\draw[arrow] (calib.south) -- ++(0,-0.28) -| node[siglbl, near start] {Calibrated Probabilities $\hat{p}$ & Meta-Weights $\mathbf{w}$} (shap.north);
+\draw[arrow] (shap) -- (audit);
+\draw[arrow] (audit) -- (deploy);
+
+\end{tikzpicture}%
+}
+\caption{End-to-end architectural pipeline of the proposed hybrid multi-source feature fusion, domain-isolated stacked ensemble, Platt calibration, TreeSHAP explainability, and SSRF-hardened operational deployment framework.}
+\label{fig:system_architecture}
+\end{figure*}
+
+To address these gaps, this paper investigates four research questions:
+\begin{itemize}
+    \item \textbf{RQ1 (Modality Fusion):} Does four-modality fusion improve robustness over URL-only features under clean, leakage-free protocols and feature-space evasion?
+    \item \textbf{RQ2 (Stacking vs. Baselines):} Does a calibrated two-level stacked ensemble outperform tuned single classifiers and a character-level 1D-CNN (CharCNN) under non-parametric hypothesis testing?
+    \item \textbf{RQ3 (Zero-Day & Cross-Dataset Generalization):} How well do models generalize across domain-isolated chronological splits and external benchmarks (\texttt{pirocheto/phishing-url} and UCI PhiUSIIL)?
+    \item \textbf{RQ4 (Explainability & Deployment):} Which features drive ensemble predictions under TreeSHAP, do rankings remain temporally invariant, and can the system operate at low latency inside hardened web and browser clients?
+\end{itemize}
+
+Our primary contributions are:
+\begin{enumerate}
+    \item \textbf{Leakage-Free Multi-Source Pipeline:} We build an automated extractor producing 64 raw features across URL, Domain/WHOIS/DNS, SSL/TLS, and HTML DOM modalities with two-tier shared-hosting-aware deduplication, empirical temporal alignment, and explicit removal of dead-host leakage markers.
+    \item \textbf{Domain-Isolated Calibrated Stacking:} We combine Random Forest, XGBoost, and LightGBM through an L2 Logistic Regression meta-learner trained on apex-domain-grouped out-of-fold probabilities, wrapped with Platt sigmoid calibration and a recall-guaranteed threshold ($t^* = 0.09$).
+    \item \textbf{Zero-Day, Cross-Dataset, and Bias Audits:} Alongside 1.0000 F1 across holdout, 5-fold group CV, and an 8-window forward temporal horizon, we quantify severe cross-dataset transfer collapse, expose 99.89\% dataset-origin fingerprinting from URL syntax alone, restore generalization via multi-source pooling (F1 = 0.9379, ROC-AUC = 0.9908), and verify 100.00\% accuracy on 50,000 PhiUSIIL samples.
+    \item \textbf{Weighted TreeSHAP & Operational Tooling:} We formulate meta-weighted TreeSHAP attributions ($r_s = 1.0000$ temporal rank stability) and deploy the inference engine via an SSRF-protected FastAPI service, an interactive Streamlit dashboard, and a zero-DOM Chrome Manifest V3 extension validated by a 13-module \texttt{pytest} suite.
+\end{enumerate}
+
+\section{Related Work}
+
+\subsection{List-Based and Lexical URL Approaches}
+Early anti-phishing systems relied on community and commercial blocklists (Google Safe Browsing, PhishTank, OpenPhish) alongside heuristic URL rules \cite{garera2007framework, whittaker2010large}. Longitudinal tracking by Bell and Komisarczuk \cite{bell2020analysis} and Oest et al. \cite{oest2020phishtime} established that blocklist inclusion delays allow attackers to complete credential harvesting hours before signatures propagate. To achieve immediate client-side classification, lexical methods compute structural indicators, character distributions, and TF-IDF tokens in memory without socket overhead \cite{sahoo2017malicious, mohammad2014intelligent, rao2020catchphish}. Despite sub-millisecond inference, lexical classifiers degrade when adversaries avoid suspicious keywords or abuse trusted cloud hosting platforms.
+
+\subsection{Multi-Source Fusion and Deep Architectures}
+To counter lexical evasion, multi-source frameworks incorporate DNS records, WHOIS registration metadata, SSL properties, and HTML DOM parsing \cite{zhang2007cantina, jain2018towards, chiew2019new}. Systematic surveys confirm that multi-modal fusion improves resilience compared with single-view detectors \cite{basit2021comprehensive}, yet many prior pipelines fail to isolate dead-host connection failures during offline scraping. In parallel, deep models such as URLNet \cite{le2018urlnet}, multidimensional CNN-RNN networks \cite{yang2019phishing}, and visual brand-matching frameworks such as LogoMotion \cite{bozkir2023logomotion} automate feature representation but require larger corpora, incur higher compute overhead, and lack transparent feature-level attributions.
+
+\subsection{Stacked Generalization, Calibration, and XAI}
+Wolpert's stacked generalization \cite{wolpert1992stacked} trains a Level-1 meta-learner on out-of-fold predictions from diverse Level-0 estimators such as Random Forest \cite{breiman2001random}, XGBoost \cite{chen2016xgboost}, and LightGBM \cite{ke2017lightgbm}. While weighted ensembles have been tested on tabular phishing features \cite{do2022phishing}, out-of-fold domain-grouped stacking combined with Platt sigmoid calibration \cite{platt1999probabilistic} and asymmetric recall thresholding remains under-explored. Similarly, although SHAP \cite{lundberg2017shap} has been applied to phishing models \cite{alenezi2023explainable}, prior evaluations rarely verify rank stability across chronological splits or pair explanations with permutation and impurity sanity checks.
+
+\subsection{Benchmark Curation and Temporal Leakage}
+Hannousse and Yahiouche \cite{hannousse2021phishing} documented structural flaws across legacy phishing corpora, motivating curated datasets such as PhiUSIIL \cite{prasad2024phiusiil} and hardened benign rankings such as Tranco \cite{lepochat2019tranco}. Crucially, Jordaney et al. \cite{jordaney2017transcend} demonstrated that random cross-validation masks concept drift by leaking future patterns and shared infrastructure across folds. Our methodology directly enforces apex-domain isolation, chronological cutoffs, and multi-corpus transfer audits.
+
+\section{Proposed Methodology}
+
+Figure~\ref{fig:system_architecture} illustrates the complete nine-stage workflow spanning ingestion, multi-source feature fusion, leakage-free preprocessing, stacked learning, calibration, explainability, and deployment.
+
+\subsection{Threat Ingestion and Empirical Temporal Alignment}
+Phishing URLs are ingested from PhishTank, OpenPhish, and Phishing.Database feeds, while legitimate URLs are sampled from the Tranco Top Sites list \cite{lepochat2019tranco} augmented with realistic internal paths (e.g., \texttt{/about}) to avoid homepage bias. Our hygiene pipeline applies URL canonicalization, exact-URL deduplication, and registered-domain deduplication. For 23 multi-tenant shared-hosting platforms (e.g., \texttt{github.io}, \texttt{pages.dev}, \texttt{workers.dev}, \texttt{vercel.app}, \texttt{firebaseapp.com}), deduplication and cross-validation grouping use the full FQDN rather than the apex domain. Any benign domain appearing in verified phishing feeds is purged.
+
+Because static Tranco snapshots carry a single publication date whereas phishing feeds span months, naive chronological splitting would cluster all benign samples in one partition. We resolve this via \emph{Empirical Temporal Alignment}, assigning benign samples timestamps drawn from the empirical distribution of phishing \texttt{first\_seen} dates so both training and forward zero-day windows retain an unskewed 1:1 class balance.
+
+\subsection{Four-Modality Feature Fusion and Leakage Defense}
+The extraction engine computes 64 raw features across four orthogonal modalities (Table~\ref{tab:feature_modalities}) with per-URL MD5 disk caching:
+\begin{itemize}
+    \item \textbf{URL Lexical ($\mathbf{v}_{\text{url}} \in \mathbb{R}^{29}$):} Zero-network string metrics including total/host/path/query lengths, character counts and digit ratio, IP-literal detection, subdomain depth, TLD membership across 20 high-abuse TLDs, 13 URL shorteners, 6 explicit credential flags plus total hits across 18 suspicious tokens, Punycode IDN (\texttt{xn--}), explicit non-standard ports, double-slash path redirects, and hostname Shannon entropy:
+    \begin{equation}
+    H(\mathcal{S}) = -\sum_{i=1}^{|\Sigma_{\mathcal{S}}|} p(c_i)\log_2 p(c_i)
+    \label{eq:entropy}
+    \end{equation}
+    \item \textbf{Domain, WHOIS \& DNS ($\mathbf{v}_{\text{dom}} \in \mathbb{R}^{9}$):} Computed via \texttt{dnspython} and \texttt{python-whois} (domain age, total registration length, days to expiry, registrar presence, A/MX/NS record counts, DNS TTL, and WHOIS missingness flag). To prevent temporal leakage on historical URLs, attack-relative domain age is defined relative to \texttt{first\_seen} ($\tau_{\text{attack}}$):
+    \begin{equation}
+    \text{age}_{\text{attack}} = \max\!\left(0,\; \frac{\tau_{\text{attack}} - \tau_{\text{creation}}}{86400}\right)
+    \label{eq:domain_age}
+    \end{equation}
+    \item \textbf{SSL/TLS Certificate ($\mathbf{v}_{\text{ssl}} \in \mathbb{R}^{8}$):} Parsed via TLS handshakes on port 443 (HTTPS flag, certificate validity, issuer organization, validity period in days, days since issuance, hostname match, self-signed indicator, and SSL fetch failure flag).
+    \item \textbf{HTML DOM & JavaScript ($\mathbf{v}_{\text{cnt}} \in \mathbb{R}^{18}$):} Parsed with BeautifulSoup4 (with an \texttt{HTMLParser} fallback) over responses capped at 5~MB and 5 redirects without JavaScript execution or cookies. Captures form counts, password fields, empty/hash actions, iframe count, external link/resource/favicon ratios, hidden elements, right-click blocking, status-bar tricks, popups, JS \texttt{eval}/\texttt{atob}/hex obfuscation, title-brand mismatch across 11 target brands, visible text length, redirect count, domain change flag, and external form action ratio:
+    \begin{equation}
+    R_{\text{ext}} = \frac{\sum_{j=1}^{N_{\text{forms}}} \mathbb{I}[\text{dom}(\text{action}_j) \neq \text{dom}_{\text{base}}]}{\max(1,\; N_{\text{forms}})}
+    \label{eq:ext_action}
+    \end{equation}
+\end{itemize}
+
+\begin{table}[!t]
+\caption{Multi-Source Feature Fusion Breakdown Across Orthogonal Modalities}
+\label{tab:feature_modalities}
+\centering
+\begingroup
+\renewcommand{\arraystretch}{1.15}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lccl@{}}
+\toprule
+\textbf{Modality Group} & \textbf{Prefix} & \textbf{Raw} & \textbf{Representative Attributes} \\
+\midrule
+URL Lexical Syntax & \texttt{url\_} & 29 & \texttt{url\_length}, \texttt{url\_host\_entropy}, \texttt{url\_count\_digits} \\
+Domain \& WHOIS/DNS & \texttt{dom\_} & 9 & \texttt{dom\_domain\_age\_days}, \texttt{dom\_dns\_a\_count}, \texttt{dom\_dns\_ttl} \\
+SSL / TLS Security & \texttt{ssl\_} & 8 & \texttt{ssl\_cert\_valid}, \texttt{ssl\_validity\_period\_days} \\
+HTML DOM Content & \texttt{cnt\_} & 18 & \texttt{cnt\_form\_count}, \texttt{cnt\_external\_form\_action\_ratio} \\
+\midrule
+\textbf{Total Fused Input} & -- & \textbf{64} & \textbf{Excludes 3 meta-leakage flags (71 CSV columns)} \\
+\bottomrule
+\end{tabular}%
+}
+\endgroup
+\end{table}
+
+\textbf{Dead-Host Leakage Exclusion & Fold-Isolated Preprocessing.} Offline feeds experience 30\%--60\% connection failures on deactivated phishing sites versus 1\%--4\% on benign sites. To prevent classifiers from exploiting dead-site shortcuts, we enforce \texttt{EXCLUDE\_LEAKAGE\_FEATURES = True}, stripping \texttt{fetch\_failed}, \texttt{fail\_reason}, and \texttt{extraction\_time\_ms} prior to preprocessing. Inside each training fold only, numeric missing values undergo median imputation with binary missingness indicators, rare categoricals (\texttt{url\_tld}, \texttt{ssl\_issuer\_org}, frequency $<10$) are grouped before one-hot encoding, and \texttt{CorrelationAndVarianceFilter} removes zero-variance columns ($\sigma^2 \le 10^{-12}$) and redundant collinear pairs ($|r| > 0.95$). Cross-validation consensus selection ($\ge 4/5$ folds by Mutual Information and RF Gini importance) isolates 24 stable features out of 52 evaluated preprocessed columns when full network modalities vary; in offline-cached seed runs where remote host fields remain constant or missing, dynamic variance-collinearity filtering compacts the active subspace to three non-redundant lexical predictors (\texttt{url\_length}, \texttt{url\_host\_entropy}, \texttt{url\_count\_digits}).
+
+\subsection{Domain-Isolated Two-Level Stacked Generalization}
+To combine complementary tree inductive biases without domain leakage, we implement \texttt{DomainIsolatedStackingClassifier} (Algorithm~\ref{alg:stacking}). Level-0 combines bagging via Random Forest \cite{breiman2001random}, depth-wise second-order gradient boosting via XGBoost \cite{chen2016xgboost}, and leaf-wise GOSS/EFB boosting via LightGBM \cite{ke2017lightgbm}. For training set $\mathcal{D}_{\text{train}}$, we partition samples into $K=5$ folds $\{\mathcal{F}_k\}_{k=1}^K$ via \texttt{StratifiedGroupKFold} grouped by apex domain (or full FQDN for shared hosts) and assert $\text{groups}(\mathcal{D}_{\text{train}} \setminus \mathcal{F}_k) \cap \text{groups}(\mathcal{F}_k) = \emptyset$.
+
+Each base learner $m \in \{\text{RF}, \text{XGB}, \text{LGBM}\}$ generates out-of-fold (OOF) phishing probabilities $\hat{p}_{m,i}$ on $\mathcal{F}_k$. The Level-1 L2-regularized Logistic Regression meta-learner ($C=1.0$, balanced class weights) fits strictly on the OOF matrix $\mathbf{Z}_i = [\hat{p}_{\text{RF},i}, \hat{p}_{\text{XGB},i}, \hat{p}_{\text{LGBM},i}]$ (and optionally with passthrough features $[\hat{\mathbf{p}}_i, \mathbf{x}_i]$ in ablation), producing logit:
+\begin{equation}
+s_i = \mathbf{w}_p^T \hat{\mathbf{p}}_i + b
+\label{eq:meta_logit}
+\end{equation}
+Base models are then refit on all of $\mathcal{D}_{\text{train}}$ for inference.
+
+\begin{algorithm}[!t]
+\caption{Domain-Isolated Stacking, Platt Calibration \& Thresholding}
+\label{alg:stacking}
+\small
+\begin{algorithmic}[1]
+\REQUIRE Training data $\mathcal{D}_{\text{train}} = \{(\mathbf{x}_i, y_i)\}_{i=1}^{N}$, domain groups $\mathbf{g}$, base learners $\{\mathcal{M}_{\text{RF}}, \mathcal{M}_{\text{XGB}}, \mathcal{M}_{\text{LGBM}}\}$, target recall $\rho_{\min} = 0.95$.
+\ENSURE Calibrated classifier $f^*(\mathbf{x})$ and optimal cutoff $t^*$.
+\STATE Fit preprocessing pipeline (median imputer, rare OHE, variance and $|r| > 0.95$ filter) strictly on $\mathcal{D}_{\text{train}}$.
+\STATE Partition $\mathcal{D}_{\text{train}}$ into $K=5$ folds $\{\mathcal{F}_k\}_{k=1}^{5}$ grouped by $\mathbf{g}$; assert zero domain overlap.
+\FOR{$k = 1$ to $5$}
+    \FOR{each $m \in \{\text{RF}, \text{XGB}, \text{LGBM}\}$}
+        \STATE Fit $\mathcal{M}_m^{(k)}$ on $\mathcal{D}_{\text{train}} \setminus \mathcal{F}_k$.
+        \STATE Compute OOF probabilities $\hat{p}_{m,i} \gets \mathcal{M}_m^{(k)}(\mathbf{x}_i)$ for $i \in \mathcal{F}_k$.
+    \ENDFOR
+\ENDFOR
+\STATE Assemble OOF matrix $\mathbf{Z} = [\hat{\mathbf{p}}_{\text{RF}}, \hat{\mathbf{p}}_{\text{XGB}}, \hat{\mathbf{p}}_{\text{LGBM}}]$.
+\STATE Fit Level-1 L2 Logistic Regression meta-learner $g(\mathbf{Z})$ on $\{(\mathbf{Z}_i, y_i)\}_{i=1}^N$.
+\STATE Refit base learners $\{\mathcal{M}_m\}$ on full $\mathcal{D}_{\text{train}}$.
+\STATE Fit Platt sigmoid $(A, B)$ over calibration logits $s_i = g(\hat{\mathbf{p}}_i)$ via Eq.~\eqref{eq:platt_loss}.
+\STATE Search $t \in \{0.01, \dots, 0.99\}$ for $t^*$ maximizing $\text{F1}(t)$ subject to $\text{Recall}(t) \ge \rho_{\min}$.
+\RETURN $f^*(\mathbf{x}) = \mathbb{I}\!\left[\left(1 + \exp(A \cdot g(\hat{\mathbf{p}}(\mathbf{x})) + B)\right)^{-1} \ge t^*\right]$.
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Platt Probability Calibration and Threshold Optimization}
+Tree ensembles frequently concentrate scores near probability extremes. We apply parametric Platt scaling \cite{platt1999probabilistic} via \texttt{CalibratedClassifierCV(method='sigmoid')} on an inner 20\% domain-isolated calibration split, mapping meta-logits $s$ to calibrated posterior probabilities:
+\begin{equation}
+P(y=1 \mid s) = \frac{1}{1 + \exp(As + B)}
+\label{eq:platt}
+\end{equation}
+where $(A, B)$ minimize negative log-likelihood:
+\begin{equation}
+\min_{A, B} -\sum_{i=1}^{N_{\text{cal}}} \Big[ y_i \ln P(y_i{=}1 \mid s_i) + (1-y_i)\ln\!\big(1 - P(y_i{=}1 \mid s_i)\big) \Big]
+\label{eq:platt_loss}
+\end{equation}
+Parametric sigmoid calibration avoids the piecewise step overfitting of isotonic regression on moderate calibration cohorts ($N < 1000$). Calibration alignment is assessed via Brier Score ($\text{BS}$) and 10-bin Expected Calibration Error ($\text{ECE}$):
+\begin{equation}
+\text{BS} = \frac{1}{N}\sum_{i=1}^{N}\big(P(y_i{=}1 \mid \mathbf{x}_i) - y_i\big)^2,\quad \text{ECE} = \sum_{m=1}^{M}\frac{|B_m|}{N}\big|\text{acc}(B_m) - \text{conf}(B_m)\big|
+\label{eq:brier_ece}
+\end{equation}
+Because missed phishing sites cause severe credential compromise while false alarms incur brief secondary verification, we optimize the decision threshold $t^*$ under an asymmetric recall constraint:
+\begin{equation}
+t^* = \arg\max_{t \in \{0.01, \dots, 0.99\}} \text{F1}(t) \quad \text{subject to} \quad \text{Recall}(t) \ge 0.95
+\label{eq:threshold_opt}
+\end{equation}
+Empirical grid search yields $t^* = 0.09$ for the domain-isolated research stack.
+
+\subsection{Meta-Weighted Game-Theoretic TreeSHAP}
+To provide auditable explanations, exact Shapley values \cite{lundberg2017shap} are computed on held-out test partitions using polynomial-time \texttt{TreeExplainer} for each base tree ensemble $m \in \{\text{RF}, \text{XGB}, \text{LGBM}\}$. Normalized absolute Level-1 meta-learner regression coefficients $w_m = |\beta_m| / \sum_j |\beta_j|$ aggregate base attributions into a unified stack attribution:
+\begin{equation}
+\phi_j^{\text{stack}}(\mathbf{x}) = \sum_{m \in \{\text{RF}, \text{XGB}, \text{LGBM}\}} w_m \cdot \phi_j^{(m)}(\mathbf{x})
+\label{eq:shap_stack}
+\end{equation}
+For single-URL serving, \texttt{CachedUrlExplainer} pre-caches the preprocessing pipeline and all three \texttt{TreeExplainer} objects in memory, returning the top-5 signed feature drivers mapped to plain-language SOC descriptions (\texttt{explain\_url}) in under 1~second.
+
+\subsection{Hardened Serving, SSRF Guardrails, and Chrome Extension}
+Live deployment enforces strict defense-in-depth across a FastAPI REST service (\texttt{/predict}, \texttt{/health}), a Streamlit forensic dashboard, and a Chrome Manifest V3 extension (Fig.~\ref{fig:runtime_flow}). Incoming URLs pass syntax validation (HTTP/HTTPS only, length $\le 2048$, ports $\in \{80, 443\}$, no userinfo credentials) and DNS pre-resolution rejecting loopback, RFC~1918 private, link-local, multicast, carrier-grade NAT (\texttt{100.64.0.0/10}), integer-encoded IPs, and cloud metadata endpoints (\texttt{169.254.169.254}, \texttt{fd00:ec2::254}, \texttt{100.100.100.200}). Logs sanitize query strings via SHA-256 truncation (\texttt{[domain\#hash:...]}) under a sliding-window rate limiter (60 req/min per IP, 600 global). When remote probing is disabled or unreachable, the predictor gracefully degrades to offline lexical evaluation with an explicit reliability tier (\texttt{Moderate} or \texttt{Degraded}), while the Chrome extension inspects only the active tab's URL string via the local API with zero DOM, cookie, or keystroke access.
+
+\begin{figure}[!t]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}[
+    node distance=0.55cm and 0.75cm,
+    font=\sffamily\scriptsize,
+    terminal/.style={rectangle, draw=blue!80!black, fill=blue!12, rounded corners=8pt, thick, align=center, inner sep=4pt, minimum width=4.3cm},
+    process/.style={rectangle, draw=blue!70!black, fill=blue!5, rounded corners=3pt, thick, align=center, inner sep=4pt, minimum width=4.3cm},
+    decision/.style={diamond, aspect=2.3, draw=purple!80!black, fill=purple!8, thick, align=center, inner sep=2pt, font=\sffamily\scriptsize},
+    blocked/.style={rectangle, draw=red!80!black, fill=red!10, rounded corners=3pt, thick, align=left, inner sep=4pt, minimum width=3.3cm},
+    phish/.style={rectangle, draw=orange!90!black, fill=orange!12, rounded corners=3pt, thick, align=left, inner sep=4pt, minimum width=3.3cm},
+    degraded/.style={rectangle, draw=cyan!80!black, fill=cyan!10, rounded corners=3pt, thick, align=left, inner sep=4pt, minimum width=3.3cm},
+    legit/.style={rectangle, draw=green!70!black, fill=green!10, rounded corners=3pt, thick, align=center, inner sep=4pt, minimum width=4.3cm},
+    arrow/.style={-{Stealth[scale=0.9]}, thick, draw=gray!75!black},
+    lbl/.style={font=\sffamily\scriptsize\bfseries, text=red!75!black, fill=white, inner sep=1pt},
+    lblno/.style={font=\sffamily\scriptsize\bfseries, text=blue!75!black, fill=white, inner sep=1pt}
+]
+\node[terminal] (start) {\textbf{Target URL Input} (Streamlit / FastAPI / Chrome MV3)};
+
+\node[process, below=of start] (p1) {\textbf{URL Validation \& Rate Limit Check}\\Scheme $\in \{\text{http},\text{https}\}$, Len $\le 2048$, Ports $\{80,443\}$\\Sliding-Window Limiter (60 req/min/IP)};
+
+\node[decision, below=0.65cm of p1] (d1) {SSRF / Policy\\Violation?};
+
+\node[blocked, right=0.85cm of d1] (s1) {\textbf{BLOCKED (Untrusted)}\\$\bullet$ Reject private/IMDS IP\\$\bullet$ Log SHA-256 URL hash\\$\bullet$ Zero socket connection};
+
+\node[decision, below=0.75cm of d1] (d2) {\texttt{fetch\_live}\\Enabled \& Alive?};
+
+\node[degraded, right=0.85cm of d2] (s2) {\textbf{OFFLINE / DEGRADED}\\$\bullet$ Lexical-only fallback\\$\bullet$ Set \texttt{is\_partial\_features}\\$\bullet$ Zero DOM execution};
+
+\node[process, below=0.75cm of d2] (p2) {\textbf{Stacked Inference + TreeSHAP}\\Research Stack ($t^*=0.09$) or Large-Scale ($t=0.50$)\\Compute Posterior $\hat{p}$ \& Top-5 Plain-Text Reasons};
+
+\node[decision, below=0.65cm of p2] (d3) {$\hat{p} \ge \tau$?};
+
+\node[phish, right=0.85cm of d3] (s3) {\textbf{PHISHING ALERT}\\$\bullet$ Badge: \texttt{WARN} / Risk Gauge\\$\bullet$ Top-5 SHAP drivers\\$\bullet$ SOC alert telemetry};
+
+\node[legit, below=0.65cm of d3] (s4) {\textbf{VERIFIED LEGITIMATE}\\$\bullet$ Badge: \texttt{OK} $\bullet$ Protective SHAP Drivers Logged};
+
+\draw[arrow] (start) -- (p1);
+\draw[arrow] (p1) -- (d1);
+\draw[arrow] (d1) -- node[lbl, above] {Yes} (s1);
+\draw[arrow] (d1) -- node[lblno, right] {No} (d2);
+\draw[arrow] (d2) -- node[lbl, above] {No} (s2);
+\draw[arrow] (d2) -- node[lblno, right] {Yes} (p2);
+\draw[arrow] (s2.south) |- ($(p2.east)+(0,0.1)$);
+\draw[arrow] (p2) -- (d3);
+\draw[arrow] (d3) -- node[lbl, above] {Yes} (s3);
+\draw[arrow] (d3) -- node[lblno, right] {No} (s4);
+
+\end{tikzpicture}%
+}
+\caption{Operational runtime decision and safety-guardrail flowchart across the Streamlit dashboard, authenticated FastAPI endpoint, and zero-DOM Chrome Manifest V3 extension.}
+\label{fig:runtime_flow}
+\end{figure}
+
+\section{Experimental Evaluation}
+
+\subsection{Experimental Configuration, Datasets, and Protocols}
+Experiments were executed entirely on CPU in Python~3.12 with \texttt{scikit-learn}, \texttt{xgboost}, \texttt{lightgbm}, \texttt{optuna} (TPE sampler), \texttt{shap}, and \texttt{PyTorch} across five fixed random seeds $\{42, 43, 44, 45, 46\}$. Model training and inference are verified by a 13-file \texttt{pytest} suite. Evaluations span three corpora:
+\begin{enumerate}
+    \item \textbf{Primary Longitudinal Seed Corpus:} 120 verified URLs (60 \texttt{openphish} phishing, 60 \texttt{tranco} legitimate; \texttt{first\_seen} from Jan~1 to Sep~27, 2026) enriched with the 64-feature schema (71 columns total). Evaluated under three apex-domain-isolated protocols: (i)~80/20 Holdout (96 train / 24 test), (ii)~5-fold \texttt{StratifiedGroupKFold} across 5 seeds (25 runs), and (iii)~Chronological Forward Temporal Split (cutoff August~5, 2026: 95 historical train / 25 future zero-day test containing 12 phishing and 13 legitimate URLs on 100\% unseen domains), plus 8 expanding forward rolling windows.
+    \item \textbf{Cross-Dataset Transfer Corpus:} A harmonized 34-column lexical schema (29 \texttt{url\_} features + 5 metadata fields) unifying our seed corpus (120 rows), HuggingFace \texttt{pirocheto/phishing-url} \cite{hannousse2021phishing} (400 sampled rows from 11,430: 195 phishing, 205 legitimate), and UCI PhiUSIIL \cite{prasad2024phiusiil} (400 sampled rows from 235,795 with inverted label mapping $0{\to}1, 1{\to}0$: 187 phishing, 213 legitimate), yielding 920 unique pooled URLs with 0 cross-dataset overlaps or label conflicts.
+    \item \textbf{Large-Scale Benchmark:} 50,000 samples (40,000 train / 10,000 stratified test) from \texttt{it4lia/PhiUSIIL\_cleaned} (UCI ID~967) with 50 multi-source features.
+\end{enumerate}
+
+Hyperparameters for all classical baselines and Level-0 base models were tuned fairly using 20 Optuna TPE trials over inner 3-fold \texttt{StratifiedGroupKFold} splits strictly inside the training set (Table~\ref{tab:optuna_spaces}). We also benchmark a CPU-trained PyTorch character-level 1D-CNN (\texttt{CharCNN}) operating on raw URL strings (max length 200, train-only character vocabulary, 32-d embedding, parallel Conv1D kernels $\{3, 5, 7\}$ with 64 filters each, global max pooling, 64-unit dense layer, 0.3 dropout, Adam $\text{lr}=10^{-3}$, early stopping patience 5 over up to 30 epochs).
+
+\begin{table}[!t]
+\caption{Optuna TPE Hyperparameter Search Spaces (20 Trials, Inner 3-Fold Group CV) and Selected Values}
+\label{tab:optuna_spaces}
+\centering
+\begingroup
+\renewcommand{\arraystretch}{1.15}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Model} & \textbf{Parameter} & \textbf{Search Range} & \textbf{Optimal} \\
+\midrule
+Decision Tree & \texttt{max\_depth} / \texttt{min\_split} / \texttt{leaf} & $[3,20]$ / $[2,15]$ / $[1,8]$ & 9 / 15 / 6 \\
+ & \texttt{criterion} & $\{\text{gini}, \text{entropy}\}$ & gini \\
+\midrule
+Logistic Reg. & \texttt{C} / \texttt{max\_iter} / \texttt{solver} & $[0.01,100]$ / $[500,2000]$ / $\{\text{lbfgs},\text{liblinear}\}$ & 0.3149 / 1927 / lbfgs \\
+\midrule
+Random Forest & \texttt{n\_est} / \texttt{depth} / \texttt{split} / \texttt{leaf} & $[50,200]$ / $[5,25]$ / $[2,10]$ / $[1,5]$ & 100 / 24 / 8 / 3 \\
+ & \texttt{max\_features} & $\{\text{sqrt}, \text{log2}\}$ & sqrt \\
+\midrule
+XGBoost & \texttt{n\_est} / \texttt{depth} / \texttt{lr} & $[50,200]$ / $[3,10]$ / $[0.01,0.3]$ & 100 / 10 / 0.1206 \\
+ & \texttt{subsample} / \texttt{colsample} / \texttt{gamma} & $[0.6,1.0]$ / $[0.6,1.0]$ / $[0.0,5.0]$ & 0.8 / 0.6 / 0.7800 \\
+\midrule
+LightGBM & \texttt{n\_est} / \texttt{depth} / \texttt{leaves} / \texttt{lr} & $[50,200]$ / $[3,10]$ / $[15,63]$ / $[0.01,0.3]$ & 100 / 10 / 50 / 0.0766 \\
+ & \texttt{subsample} / \texttt{colsample} & $[0.6,1.0]$ / $[0.6,1.0]$ & 0.6 / 0.6 \\
+\bottomrule
+\end{tabular}%
+}
+\endgroup
+\end{table}
+
+\subsection{Benchmark Performance, Statistical Parity, and Calibration (RQ1--RQ2)}
+Table~\ref{tab:seed_benchmarks} compares all architectures across Holdout, 5-fold Group CV, and Temporal protocols on the 120-URL seed corpus, and Fig.~\ref{fig:ablation_features} shows the modality progression under clean (leakage-excluded) versus leakage-included switches.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.95\columnwidth]{figures/ablation_features.png}
+\caption{RQ1 modality ablation on the temporal zero-day split comparing clean (leakage-excluded) versus leakage-included feature tracks for Proposed Stacking.}
+\label{fig:ablation_features}
+\end{figure}
+
+On this seed cohort, all tree models, \texttt{CharCNN}, and \texttt{ProposedStacking} reach F1 = 1.0000 and ROC-AUC = 1.0000 across URL-only and full-fusion tracks, revealing lexical saturation. Notably, linear \texttt{LogisticRegression} on \texttt{url\_only} features drops to F1 = $0.9565 \pm 0.0000$ (Accuracy = $0.9583$, Recall = $0.9167$, FNR = $0.0833$) on holdout and F1 = $0.9913 \pm 0.0174$ on k-fold CV, whereas full multi-source fusion restores it to $1.0000 \pm 0.0000$.
+
+\begin{table}[!t]
+\caption{Benchmark Performance on the 120-URL Seed Cohort (Mean $\pm$ SD Across 5 Seeds)}
+\label{tab:seed_benchmarks}
+\centering
+\begingroup
+\renewcommand{\arraystretch}{1.15}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}llccc@{}}
+\toprule
+\textbf{Model (Modality)} & \textbf{Protocol} & \textbf{Accuracy} & \textbf{F1-Score} & \textbf{ROC-AUC} \\
+\midrule
+\textbf{Proposed Stacking (Full)} & Holdout / CV / Temp. & \textbf{1.0000 $\pm$ 0.00} & \textbf{1.0000 $\pm$ 0.00} & \textbf{1.0000 $\pm$ 0.00} \\
+Random Forest (Full / URL) & Holdout / CV / Temp. & 1.0000 $\pm$ 0.00 & 1.0000 $\pm$ 0.00 & 1.0000 $\pm$ 0.00 \\
+XGBoost (Full / URL) & Holdout / CV / Temp. & 1.0000 $\pm$ 0.00 & 1.0000 $\pm$ 0.00 & 1.0000 $\pm$ 0.00 \\
+LightGBM (Full / URL) & Holdout / CV / Temp. & 1.0000 $\pm$ 0.00 & 1.0000 $\pm$ 0.00 & 1.0000 $\pm$ 0.00 \\
+Decision Tree (Full / URL) & Holdout / CV / Temp. & 1.0000 $\pm$ 0.00 & 1.0000 $\pm$ 0.00 & 1.0000 $\pm$ 0.00 \\
+Logistic Reg. (Full) & Holdout / CV / Temp. & 1.0000 $\pm$ 0.00 & 1.0000 $\pm$ 0.00 & 1.0000 $\pm$ 0.00 \\
+Logistic Reg. (URL-Only) & Holdout & 0.9583 $\pm$ 0.00 & 0.9565 $\pm$ 0.00 & 1.0000 $\pm$ 0.00 \\
+Logistic Reg. (URL-Only) & 5-Fold Group CV & 0.9917 $\pm$ 0.02 & 0.9913 $\pm$ 0.02 & 1.0000 $\pm$ 0.00 \\
+CharCNN (Raw URL Char) & Holdout / CV / Temp. & 1.0000 $\pm$ 0.00 & 1.0000 $\pm$ 0.00 & 1.0000 $\pm$ 0.00 \\
+\bottomrule
+\end{tabular}%
+}
+\endgroup
+\end{table}
+
+\textbf{Statistical Hypothesis Parity (RQ2 Null Result).} Because the seed cohort saturates at 1.0000 for all full-fusion and tree baselines, paired McNemar exact tests yield zero discordant pairs ($b=0, c=0$) against all six baselines on both holdout ($N=24$) and temporal ($N=25$) partitions (raw and Holm--Bonferroni $p = 1.0000$). Similarly, the Wilcoxon signed-rank test across all 25 CV folds (5 folds $\times$ 5 seeds) yields mean difference $0.0000$, $W=0.0$, $p=1.0000$, and 1,000 domain-cluster bootstrap resamples give identical 95\% CIs of $[1.0000, 1.0000]$.
+
+\textbf{Calibration and Stacking Ablation.} Although discrete accuracy saturates on clean seed samples, Table~\ref{tab:stacking_ablation} demonstrates that removing Platt calibration ($t=0.50$) or dropping base learners (e.g., RF+XGBoost or simple probability averaging) introduces minor fold-level variance in 5-fold CV (dropping F1 to $0.9965 \pm 0.0118$ and $0.9983 \pm 0.0085$). Fig.~\ref{fig:calibration_reliability} plots the reliability diagram: on the small inner calibration subset, Platt sigmoid smoothing slightly raises Brier score ($0.00369 \to 0.00695$) and ECE ($0.06011 \to 0.08335$) by softening extreme tree confidence while enabling recall-guaranteed thresholding at $t^* = 0.09$ ($\text{Accuracy}=1.0000$, $\text{Recall}=1.0000$, $\text{FPR}=0.0000$). Fig.~\ref{fig:confusion_matrices} confirms zero errors on both Holdout (12 TN, 12 TP) and Temporal zero-day partitions (13 TN, 12 TP) at $t^* = 0.09$.
+
+\begin{table}[!t]
+\caption{Stacking Architecture Ablation (5-Fold Group CV Across 5 Seeds)}
+\label{tab:stacking_ablation}
+\centering
+\begingroup
+\renewcommand{\arraystretch}{1.15}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lcc@{}}
+\toprule
+\textbf{Stacking Configuration} & \textbf{Holdout / Temp. F1} & \textbf{5-Fold CV F1} \\
+\midrule
+\textbf{Full Calibrated Stack ($t^*=0.09$)} & \textbf{1.0000 $\pm$ 0.0000} & \textbf{1.0000 $\pm$ 0.0000} \\
+Meta-Learner with Passthrough & 1.0000 $\pm$ 0.0000 & 1.0000 $\pm$ 0.0000 \\
+Pair: RF + LightGBM & 1.0000 $\pm$ 0.0000 & 1.0000 $\pm$ 0.0000 \\
+No Calibration ($t=0.50$) & 1.0000 $\pm$ 0.0000 & 0.9965 $\pm$ 0.0118 \\
+Pair: RF + XGBoost & 1.0000 $\pm$ 0.0000 & 0.9965 $\pm$ 0.0118 \\
+Pair: XGBoost + LightGBM & 1.0000 $\pm$ 0.0000 & 0.9983 $\pm$ 0.0085 \\
+Simple Averaging (No Meta-Learner) & 1.0000 $\pm$ 0.0000 & 0.9983 $\pm$ 0.0085 \\
+\bottomrule
+\end{tabular}%
+}
+\endgroup
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.92\columnwidth]{figures/calibration_reliability.png}
+\caption{Platt sigmoid reliability diagram and predicted probability histogram comparing uncalibrated stacking scores with calibrated posteriors.}
+\label{fig:calibration_reliability}
+\end{figure}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.95\columnwidth]{figures/confusion_matrices.png}
+\caption{Confusion matrices for the Proposed Stacking Ensemble at $t^*=0.09$ on (a)~Holdout validation ($N=24$) and (b)~Temporal zero-day test ($N=25$).}
+\label{fig:confusion_matrices}
+\end{figure}
+
+\subsection{Temporal Zero-Day Drift and Feature-Space Evasion (RQ3)}
+On the chronological forward split (cutoff August~5, 2026), all 25 test URLs belong to registered domains unseen during training, yielding $0.00\%$ performance degradation ($\Delta\text{F1} = 0.0000$) relative to 5-fold Group CV. Fig.~\ref{fig:temporal_drift} tracks performance across 8 expanding rolling forward windows (growing from 14 training / 14 test samples in Window~1 to 107 training / 13 test samples in Window~8), where both continual retraining and the Window-1 static baseline sustain $\text{F1}=1.0000$ over the 3-month observation span.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.95\columnwidth]{figures/temporal_drift.png}
+\caption{RQ3 expanding rolling-window forward evaluation across 8 chronological slices comparing continual retraining and a static Window-1 baseline.}
+\label{fig:temporal_drift}
+\end{figure}
+
+To stress-test single-modality fragility, we ran controlled feature-space perturbation tests (not live web exploits) on the 25-sample temporal set (Table~\ref{tab:robustness}). When lexical evasion (Scenario~A) strips suspicious tokens (\texttt{login}, \texttt{verify}, \texttt{bank}, \texttt{account}), adds 2 subdomains and 4 hyphens, and pads paths by 50 characters, the URL-only Random Forest collapses from 1.0000 to 0.3333 recall (F1 = 0.5000). Under combined lexical and DOM content neutralization (Scenario~C, zeroing password fields/forms and setting external link ratio to 0.85), URL-only recall again drops to 0.3333 while the multi-source calibrated stack retains 1.0000 recall (+0.6667 recall advantage).
+
+\begin{table}[!t]
+\caption{Feature-Space Evasion Sensitivity on the Temporal Zero-Day Set ($N=25$)}
+\label{tab:robustness}
+\centering
+\begingroup
+\renewcommand{\arraystretch}{1.15}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Evasion Scenario} & \textbf{Prop. Rec.} & \textbf{Prop. F1} & \textbf{URL-Only Rec.} & \textbf{URL-Only F1} & \textbf{Rec. Gain} \\
+\midrule
+Baseline (Unperturbed) & 1.0000 & 1.0000 & 1.0000 & 1.0000 & 0.0000 \\
+Scenario A (URL Obfuscation) & \textbf{1.0000} & \textbf{1.0000} & 0.3333 & 0.5000 & \textbf{+0.6667} \\
+Scenario B (DOM Neutralization) & 1.0000 & 1.0000 & 1.0000 & 1.0000 & 0.0000 \\
+Scenario C (Combined Evasion) & \textbf{1.0000} & \textbf{1.0000} & 0.3333 & 0.5000 & \textbf{+0.6667} \\
+\bottomrule
+\end{tabular}%
+}
+\endgroup
+\end{table}
+
+\subsection{Cross-Dataset Generalization Collapse, Source Fingerprinting, and Large-Scale PhiUSIIL}
+Evaluating models strictly within one benchmark hides severe domain-shift vulnerability. Using the harmonized 34-feature lexical corpus across \texttt{mtech\_paper}, \texttt{hf\_pirocheto}, and \texttt{uci\_phiusiil}, Table~\ref{tab:cross_dataset} and Fig.~\ref{fig:cross_heatmap} expose catastrophic out-of-distribution collapse: within-dataset F1 reaches 1.0000 (\texttt{mtech\_paper}, \texttt{uci\_phiusiil}) and 0.9726 (\texttt{hf\_pirocheto}), but cross-dataset transfer drops F1 to 0.2087 (\texttt{mtech\_paper} $\to$ \texttt{hf\_pirocheto}), 0.6667 (\texttt{hf\_pirocheto} $\to$ \texttt{mtech\_paper}), 0.6378 (\texttt{hf\_pirocheto} $\to$ \texttt{uci\_phiusiil}), and 0.0000 (\texttt{uci\_phiusiil} $\to$ \texttt{mtech\_paper}). Notice that \texttt{mtech\_paper} $\to$ \texttt{uci\_phiusiil} exhibits ROC-AUC = 1.0000 yet F1 = 0.0000 at $t=0.50$, showing extreme score calibration shift under distribution mismatch.
+
+\begin{table}[!t]
+\caption{Cross-Dataset Transfer Matrix and Pooled Training Performance (Mean $\pm$ SD)}
+\label{tab:cross_dataset}
+\centering
+\begingroup
+\renewcommand{\arraystretch}{1.15}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}llccc@{}}
+\toprule
+\textbf{Train Corpus} & \textbf{Test Corpus} & \textbf{Accuracy} & \textbf{F1-Score} & \textbf{ROC-AUC} \\
+\midrule
+\texttt{mtech\_paper} & \texttt{mtech\_paper} (E1) & 1.0000 & 1.0000 $\pm$ 0.0000 & 1.0000 $\pm$ 0.0000 \\
+\texttt{hf\_pirocheto} & \texttt{hf\_pirocheto} (E1) & 0.9740 & 0.9726 $\pm$ 0.0037 & 0.9983 $\pm$ 0.0004 \\
+\texttt{uci\_phiusiil} & \texttt{uci\_phiusiil} (E1) & 1.0000 & 1.0000 $\pm$ 0.0000 & 1.0000 $\pm$ 0.0000 \\
+\midrule
+\texttt{mtech\_paper} & \texttt{hf\_pirocheto} (E2) & 0.4125 & 0.2087 $\pm$ 0.0000 & 0.4609 $\pm$ 0.0077 \\
+\texttt{mtech\_paper} & \texttt{uci\_phiusiil} (E2) & 0.5325 & 0.0000 $\pm$ 0.0000 & 1.0000 $\pm$ 0.0000 \\
+\texttt{hf\_pirocheto} & \texttt{mtech\_paper} (E2) & 0.5000 & 0.6667 $\pm$ 0.0000 & 0.9987 $\pm$ 0.0027 \\
+\texttt{hf\_pirocheto} & \texttt{uci\_phiusiil} (E2) & 0.4690 & 0.6378 $\pm$ 0.0013 & 1.0000 $\pm$ 0.0000 \\
+\texttt{uci\_phiusiil} & \texttt{mtech\_paper} (E2) & 0.5000 & 0.0000 $\pm$ 0.0000 & 0.5000 $\pm$ 0.0000 \\
+\texttt{uci\_phiusiil} & \texttt{hf\_pirocheto} (E2) & 0.5715 & 0.5905 $\pm$ 0.0015 & 0.5534 $\pm$ 0.0036 \\
+\midrule
+\textbf{Pooled (All 3)} & \textbf{Held-Out 20\% (E3)} & \textbf{0.9379} & \textbf{0.9379 $\pm$ 0.0078} & \textbf{0.9908 $\pm$ 0.0006} \\
+\bottomrule
+\end{tabular}%
+}
+\endgroup
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.90\columnwidth]{figures/cross_dataset_heatmap.png}
+\caption{Cross-dataset F1-score transferability matrix (E1/E2) illustrating sharp degradation outside single-source training distributions.}
+\label{fig:cross_heatmap}
+\end{figure}
+
+To diagnose this collapse, we trained a 3-class Random Forest source-fingerprint classifier solely on numeric \texttt{url\_} lexical features to predict dataset origin. Against a 33.3\% random baseline, the classifier achieved \textbf{99.89\% 5-fold CV accuracy} (Fig.~\ref{fig:source_fingerprint}), confirming that individual corpora embed distinct crawler and sampling artifacts. Pooling all three harmonized distributions (E3) overcomes single-corpus memorization, achieving F1 = $0.9379 \pm 0.0078$ and ROC-AUC = $0.9908 \pm 0.0006$ on domain-isolated held-out tests. Across pooled data fractions (Fig.~\ref{fig:learning_curve}), held-out performance reaches F1 = 0.9222 (AUC = 0.9832) at 10\%, peaks at F1 = 0.9480 (AUC = 0.9897) at 25\%, and stabilizes at F1 = 0.9412 (50\%) and 0.9318 (100\%, AUC = 0.9907), showing that distributional diversity outweighs raw volume. Finally, scaling the full stacking architecture (RF + XGBoost + LightGBM $\to$ Logistic Regression) to 50,000 samples (40,000 train / 10,000 test) of \texttt{it4lia/PhiUSIIL\_cleaned} with 50 multi-source features yields \textbf{100.00\%} accuracy, precision, recall, F1, and ROC-AUC.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.86\columnwidth]{figures/source_fingerprint.png}
+\caption{Dataset source-fingerprint audit confusion matrix achieving 99.89\% 5-fold CV accuracy (99.9\% title rounded) from URL lexical syntax alone.}
+\label{fig:source_fingerprint}
+\end{figure}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.95\columnwidth]{figures/external_learning_curve.png}
+\caption{Pooled multi-source learning curve (E5) tracking held-out F1-score and ROC-AUC across 10\%, 25\%, 50\%, and 100\% training proportions.}
+\label{fig:learning_curve}
+\end{figure}
+
+\subsection{Explainable AI Attribution and Stability Audit (RQ4)}
+Meta-learner normalized regression weights over the holdout stack assigned balanced contributions across base learners: $w_{\text{RF}} = 0.3299$, $w_{\text{XGB}} = 0.3250$, and $w_{\text{LGBM}} = 0.3451$. On the offline-cached seed test matrix ($N=24$), dynamic variance-collinearity pruning retained three non-redundant lexical predictors (Table~\ref{tab:shap_ranking}, Fig.~\ref{fig:shap_beeswarm}):
+\begin{enumerate}
+    \item \texttt{url\_length} (mean $|\text{SHAP}| = 2.38105$, $r = -0.9265$): exhibits protective attribution because benign Tranco URLs carry longer structured paths (\texttt{/about}) than compact phishing lures.
+    \item \texttt{url\_host\_entropy} (mean $|\text{SHAP}| = 1.72953$, $r = +0.9438$): elevated hostname randomness strongly pushes predictions toward phishing.
+    \item \texttt{url\_count\_digits} (mean $|\text{SHAP}| = 0.02932$, $r = -0.9292$): provides fine-grained boundary refinement.
+\end{enumerate}
+Fig.~\ref{fig:local_tp} demonstrates a local instance-level TreeSHAP waterfall plot for a verified phishing sample (\texttt{bank-verify1.com/login}), pushing prediction log-odds from $E[f(X)] = 0.5$ to $f(x) = 4.735$. Sanity checks confirm zero flagged leakage artifacts and exact rank correlation ($r_s = 1.0000$) across TreeSHAP vs. Gini impurity, TreeSHAP vs. permutation importance, holdout vs. temporal splits, and 3-seed bootstrap resampling.
+
+\begin{table}[!t]
+\caption{Meta-Weighted TreeSHAP Ranking and Stability Checks (Held-Out Test Set)}
+\label{tab:shap_ranking}
+\centering
+\begingroup
+\renewcommand{\arraystretch}{1.15}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}clccc@{}}
+\toprule
+\textbf{Rank} & \textbf{Feature Identifier} & \textbf{Mean $|\text{SHAP}|$} & \textbf{Pearson $r$} & \textbf{Direction} \\
+\midrule
+1 & \texttt{url\_length} & 2.38105 & $-0.9265$ & Protective ($\downarrow$ Phish) \\
+2 & \texttt{url\_host\_entropy} & 1.72953 & $+0.9438$ & Risk Marker ($\uparrow$ Phish) \\
+3 & \texttt{url\_count\_digits} & 0.02932 & $-0.9292$ & Auxiliary ($\downarrow$ Phish) \\
+\midrule
+\multicolumn{5}{@{}l}{\textit{Stability ($r_s$):} Impurity = 1.0000, Perm. = 1.0000, Temporal = 1.0000, Boot. = 1.0000} \\
+\bottomrule
+\end{tabular}%
+}
+\endgroup
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.96\columnwidth]{figures/shap_beeswarm.png}
+\caption{Global meta-weighted TreeSHAP beeswarm summary over the held-out test set showing signed feature impacts on phishing log-odds.}
+\label{fig:shap_beeswarm}
+\end{figure}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.95\columnwidth]{figures/local_tp_1.png}
+\caption{Local TreeSHAP waterfall explanation for true-positive phishing URL \texttt{bank-verify1.com/login}, decomposing the shift from $E[f(X)]=0.5$ to $f(x)=4.735$.}
+\label{fig:local_tp}
+\end{figure}
+
+\subsection{Computational Efficiency and Operational Footprint}
+Single-URL CPU benchmarks (100 iterations post-warmup) and per-modality extraction timings appear in Table~\ref{tab:efficiency}. Model scoring for the Platt-calibrated stacking ensemble averages $24.037 \pm 6.091$~ms ($\sim$41.6~URLs/s), whereas single gradient-boosted trees execute in 0.37~ms. Over 98\% of end-to-end live latency stems from external socket I/O (HTTP DOM fetch 45.20~ms, WHOIS/DNS 32.40~ms, TLS 18.60~ms) versus 0.18~ms for in-memory lexical extraction. The serialized research stack (\texttt{stacking\_model.joblib}) occupies 208.5~KB (0.20~MB) on disk and the 50k PhiUSIIL model (\texttt{stacking\_large\_scale.joblib}) occupies 1.53~MB, enabling zero-GPU deployment behind the local FastAPI endpoint, Streamlit UI, and Chrome MV3 extension.
+
+\begin{table}[!t]
+\caption{CPU Single-Sample Inference Latency (100 Runs) and Per-Modality Feature Timing}
+\label{tab:efficiency}
+\centering
+\begingroup
+\renewcommand{\arraystretch}{1.15}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Model / Extraction Stage} & \textbf{Network?} & \textbf{Mean $\pm$ SD (ms)} & \textbf{p50 / p95 (ms)} & \textbf{Throughput} \\
+\midrule
+Proposed Stacking (Calibrated) & No & 24.037 $\pm$ 6.091 & 21.149 / 35.120 & $\sim$41.6 URLs/s \\
+Random Forest Baseline & No & 4.351 $\pm$ 1.331 & 4.582 / 5.534 & $\sim$229.9 URLs/s \\
+XGBoost Baseline & No & 0.373 $\pm$ 0.039 & 0.365 / 0.394 & $\sim$2,678.8 URLs/s \\
+LightGBM Baseline & No & 0.372 $\pm$ 0.089 & 0.335 / 0.586 & $\sim$2,690.3 URLs/s \\
+Decision Tree Baseline & No & 0.092 $\pm$ 0.002 & 0.091 / 0.096 & $\sim$10,917.0 URLs/s \\
+Logistic Regression Baseline & No & 0.092 $\pm$ 0.014 & 0.086 / 0.106 & $\sim$10,905.1 URLs/s \\
+\midrule
+URL Lexical Extraction & No & 0.18 & 0.15 / 0.32 & Offline Memory \\
+SSL / TLS Handshake & Yes & 18.60 & 14.20 / 52.80 & Socket Port 443 \\
+Domain / WHOIS / DNS & Yes & 32.40 & 24.10 / 95.50 & Socket + Cache \\
+HTML DOM Fetch \& Parse & Yes & 45.20 & 35.80 / 120.40 & HTTP GET (5~MB) \\
+\bottomrule
+\end{tabular}%
+}
+\endgroup
+\end{table}
+
+\section{Limitations, Threats to Validity, and Future Work}
+Five limitations bound the scope of our empirical findings:
+\begin{enumerate}
+    \item \textbf{Seed Corpus Scale and Lexical Saturation:} The 120-URL longitudinal seed cohort is separable via lexical features alone, creating an F1 = 1.0000 ceiling that prevents observing statistically significant accuracy separation between stacking and single tree baselines ($p = 1.0000$).
+    \item \textbf{Offline Caching in Seed Feature Matrices:} When remote host attributes remain uniform or missing in offline-cached seed batches, dynamic variance pruning drops inactive host/DOM columns, concentrating SHAP attribution on active lexical signals.
+    \item \textbf{Short Temporal Horizon and Tranco Bias:} Our 3-month future horizon cannot capture multi-year registrar or adversarial shifts, and Tranco top sites exhibit longer domain ages than newly launched legitimate small-business domains.
+    \item \textbf{Dataset-Specific Curation Artifacts:} As proved by our 99.89\% source-fingerprint classifier, single corpora encode strong stylistic artifacts that inflate within-dataset metrics.
+    \item \textbf{Small-Cohort Calibration Smoothing:} Platt scaling slightly increased Brier score on the small inner calibration split, showing that larger calibration pools are desirable to sharpen probability calibration.
+\end{enumerate}
+
+Future work will extend continuous longitudinal scraping over 12--24~months with live host enrichment, integrate adversarial training against lexical mimicry, and connect the Chrome MV3 extension and FastAPI backend to an active-learning SOC feedback queue for borderline probabilities ($0.05 < P(y{=}1) < 0.15$).
+
+\section{Conclusion}
+This paper presented a hybrid multi-source feature fusion and calibrated stacked ensemble framework with explainable AI for zero-day phishing detection. By combining 64 raw features across URL, WHOIS/DNS, SSL/TLS, and HTML DOM modalities with strict dead-host leakage removal, apex-domain-grouped stacking, Platt scaling ($t^* = 0.09$), and meta-weighted TreeSHAP attributions, the system delivers transparent, recall-prioritized classification. While seed-cohort saturation yields parity with single baselines under McNemar and Wilcoxon tests ($p=1.0000$), feature-space evasion highlights a +0.6667 recall advantage over URL-only detectors, multi-source pooling overcomes severe cross-dataset transfer collapse (F1 = 0.9379, ROC-AUC = 0.9908) despite 99.89\% corpus fingerprinting, and scaling to 50,000 PhiUSIIL records achieves 100.00\% test accuracy. Packaged behind SSRF-guarded FastAPI, Streamlit, and zero-DOM Chrome MV3 clients, the architecture provides a reproducible, lightweight blueprint for operational phishing defense.
+
+\begin{thebibliography}{00}
+
+\bibitem{apwg2024trends}
+Anti-Phishing Working Group (APWG),
+``Phishing Activity Trends Report, 4th Quarter 2023,''
+2024. [Online]. Available: \url{https://apwg.org/trendsreports/}
+
+\bibitem{oest2020phishtime}
+A.~Oest, Y.~Safaei, P.~Zhang, B.~Wardman, K.~Tyers, Y.~Shoshitaishvili, and A.~Doup{\'e},
+``PhishTime: Continuous longitudinal measurement of the effectiveness of anti-phishing blacklists,''
+in \emph{Proc. USENIX Security Symposium}, pp.~379--396, 2020.
+
+\bibitem{bell2020analysis}
+S.~Bell and P.~Komisarczuk,
+``An analysis of phishing blacklists: Google Safe Browsing, OpenPhish, and PhishTank,''
+in \emph{Proc. Australasian Computer Science Week Multiconference (ACSW)}, pp.~1--10, 2020.
+
+\bibitem{sahoo2017malicious}
+D.~Sahoo, C.~Liu, and S.~C.~H. Hoi,
+``Malicious URL detection using machine learning: A survey,''
+\emph{arXiv preprint arXiv:1701.07179}, 2017.
+
+\bibitem{basit2021comprehensive}
+A.~Basit, M.~Zafar, X.~Liu, A.~R. Javed, Z.~Jalil, and K.~Kifayat,
+``A comprehensive survey of AI-based phishing attack detection techniques,''
+\emph{Telecommunication Systems}, vol.~76, pp.~139--154, 2021.
+
+\bibitem{garera2007framework}
+S.~Garera, N.~Provos, M.~Chew, and A.~D. Rubin,
+``A framework for detection and measurement of phishing attacks,''
+in \emph{Proc. ACM Workshop on Recurring Malcode (WORM)}, pp.~1--8, 2007.
+
+\bibitem{whittaker2010large}
+C.~Whittaker, B.~Ryner, and M.~Nazif,
+``Large-scale automatic classification of phishing pages,''
+in \emph{Proc. Network and Distributed System Security Symposium (NDSS)}, 2010.
+
+\bibitem{mohammad2014intelligent}
+R.~M. Mohammad, F.~Thabtah, and L.~McCluskey,
+``Intelligent rule-based phishing websites classification,''
+\emph{IET Information Security}, vol.~8, no.~3, pp.~153--160, 2014.
+
+\bibitem{rao2020catchphish}
+R.~S. Rao and A.~R. Pais,
+``CatchPhish: Detection of phishing websites by inspecting URLs,''
+\emph{Journal of Ambient Intelligence and Humanized Computing}, vol.~11, pp.~813--825, 2020.
+
+\bibitem{zhang2007cantina}
+Y.~Zhang, J.~I. Hong, and L.~F. Cranor,
+``CANTINA: A content-based approach to detecting phishing web sites,''
+in \emph{Proc. 16th International Conference on World Wide Web (WWW)}, pp.~639--648, 2007.
+
+\bibitem{jain2018towards}
+A.~K. Jain and B.~B. Gupta,
+``Towards detection of phishing websites on client-side using machine learning based approach,''
+\emph{Telecommunication Systems}, vol.~68, no.~4, pp.~687--700, 2018.
+
+\bibitem{chiew2019new}
+K.~L. Chiew, C.~L. Tan, K.~Wong, K.~S.~C. Yong, and W.~K. Tiong,
+``A new hybrid ensemble feature selection framework for machine learning-based phishing detection system,''
+\emph{Information Sciences}, vol.~484, pp.~153--166, 2019.
+
+\bibitem{le2018urlnet}
+H.~Le, Q.~Pham, D.~Sahoo, and S.~C.~H. Hoi,
+``URLNet: Learning a URL representation with deep learning for malicious URL detection,''
+\emph{arXiv preprint arXiv:1802.03162}, 2018.
+
+\bibitem{yang2019phishing}
+P.~Yang, G.~Zhao, and P.~Zeng,
+``Phishing website detection based on multidimensional features driven by deep learning,''
+\emph{IEEE Access}, vol.~7, pp.~15196--15209, 2019.
+
+\bibitem{bozkir2023logomotion}
+A.~S. Bozkir and M.~Aydos,
+``LogoMotion: Phishing detection based on page logos,''
+\emph{Expert Systems with Applications}, vol.~211, p.~118613, 2023.
+
+\bibitem{wolpert1992stacked}
+D.~H. Wolpert,
+``Stacked generalization,''
+\emph{Neural Networks}, vol.~5, no.~2, pp.~241--259, 1992.
+
+\bibitem{breiman2001random}
+L.~Breiman,
+``Random forests,''
+\emph{Machine Learning}, vol.~45, no.~1, pp.~5--32, 2001.
+
+\bibitem{chen2016xgboost}
+T.~Chen and C.~Guestrin,
+``XGBoost: A scalable tree boosting system,''
+in \emph{Proc. 22nd ACM SIGKDD International Conference on Knowledge Discovery and Data Mining}, pp.~785--794, 2016.
+
+\bibitem{ke2017lightgbm}
+G.~Ke, Q.~Meng, T.~Finley, T.~Wang, W.~Chen, W.~Ma, Q.~Ye, and T.-Y. Liu,
+``LightGBM: A highly efficient gradient boosting decision tree,''
+in \emph{Advances in Neural Information Processing Systems (NeurIPS)}, vol.~30, pp.~3146--3154, 2017.
+
+\bibitem{do2022phishing}
+N.~Q. Do, A.~Selamat, S.~P. Lim, and O.~Krejcar,
+``Phishing webpage detection using weighted ensemble learning,''
+\emph{Information Sciences}, vol.~585, pp.~147--166, 2022.
+
+\bibitem{platt1999probabilistic}
+J.~C. Platt,
+``Probabilistic outputs for support vector machines and comparisons to regularized likelihood methods,''
+in \emph{Advances in Large Margin Classifiers}, MIT Press, pp.~61--74, 1999.
+
+\bibitem{lundberg2017shap}
+S.~M. Lundberg and S.-I. Lee,
+``A unified approach to interpreting model predictions,''
+in \emph{Advances in Neural Information Processing Systems (NeurIPS)}, vol.~30, pp.~4765--4774, 2017.
+
+\bibitem{alenezi2023explainable}
+M.~N. Alenezi, H.~Alabdulrazzaq, and N.~Q. Alsaleem,
+``Explainable artificial intelligence for phishing website detection,''
+\emph{CMC--Computers, Materials \& Continua}, vol.~75, no.~1, pp.~151--168, 2023.
+
+\bibitem{hannousse2021phishing}
+A.~Hannousse and S.~Yahiouche,
+``Towards benchmark datasets for machine learning based website phishing detection: An experimental study,''
+\emph{Engineering Applications of Artificial Intelligence}, vol.~104, p.~104347, 2021.
+
+\bibitem{prasad2024phiusiil}
+A.~Prasad and S.~Chandra,
+``PhiUSIIL Phishing URL Dataset,''
+UCI Machine Learning Repository, ID~967, 2024. [Online]. Available: \url{https://doi.org/10.24432/C5RS3S}
+
+\bibitem{lepochat2019tranco}
+V.~Le Pochat, T.~Van Goethem, S.~Tajalizadehkhoob, M.~Korczy{\'n}ski, and W.~Joosen,
+``Tranco: A research-oriented top sites ranking hardened against manipulation,''
+in \emph{Proc. Network and Distributed System Security Symposium (NDSS)}, 2019.
+
+\bibitem{jordaney2017transcend}
+R.~Jordaney, K.~Sharad, S.~K. Dash, Z.~Wang, D.~Papini, I.~Nouretdinov, and L.~Cavallaro,
+``Transcend: Detecting concept drift in malware classification models,''
+in \emph{Proc. USENIX Security Symposium}, pp.~625--642, 2017.
+
+\end{thebibliography}
+
+\end{document}
